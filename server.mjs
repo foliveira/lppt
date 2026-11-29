@@ -6,54 +6,14 @@ import { readFile, stat } from 'node:fs/promises'
 import { gzipSync } from 'node:zlib'
 import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { TTL, loadAircraft, loadWeather, loadFlight, flightQuery } from './src/upstream.mjs'
+import { flightQuery } from './src/upstream.mjs'
+import { Hub, sse } from './src/hub.mjs'
 
 const PORT = +process.env.PORT || 8020
 const PUBLIC = join(fileURLToPath(new URL('.', import.meta.url)), 'public')
 
-// One upstream request at a time per source, its answer reused for `ttl` seconds; a failed refresh serves the last
-// good answer marked stale.
-function cached(ttl, load) {
-	let value = null
-	let at = 0
-	let pending = null
-	return async () => {
-		if (value && Date.now() - at < ttl * 1000) return value
-		pending ??= load()
-			.then((v) => {
-				value = v
-				at = Date.now()
-				return v
-			})
-			.catch((err) => {
-				if (value) return { ...value, stale: true }
-				throw err
-			})
-			.finally(() => {
-				pending = null
-			})
-		return pending
-	}
-}
-
-const aircraft = cached(TTL.aircraft, loadAircraft)
-const weather = cached(TTL.weather, loadWeather)
-
-const flights = new Map()
-async function flight(hex, callsign) {
-	const key = `${hex}:${callsign}`
-	const hit = flights.get(key)
-	if (hit && Date.now() - hit.at < TTL.flight * 1000) return hit.value
-	let value
-	try {
-		value = await loadFlight(hex, callsign)
-	} catch {
-		return { aircraft: null, route: null } // a network failure is not cached
-	}
-	if (flights.size > 2000) flights.delete(flights.keys().next().value)
-	flights.set(key, { at: Date.now(), value })
-	return value
-}
+// The one Hub that asks upstream on behalf of every connected browser.
+const hub = new Hub()
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webp': 'image/webp' }
 const zipped = new Map()
@@ -96,12 +56,19 @@ createServer(async (req, res) => {
 	try {
 		const url = new URL(req.url, 'http://localhost')
 		if (req.method !== 'GET' && req.method !== 'HEAD') return send(req, res, 405, Buffer.from('Method not allowed'), 'text/plain')
-		if (url.pathname === '/api/aircraft') return sendJson(req, res, 200, await aircraft())
-		if (url.pathname === '/api/weather') return sendJson(req, res, 200, await weather(), 'public, max-age=60')
+		if (url.pathname === '/api/stream') {
+			res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+			res.write('retry: 3000\n\n')
+			const leave = hub.subscribe((event, value) => res.write(sse(event, value)))
+			req.on('close', leave)
+			return
+		}
+		if (url.pathname === '/api/aircraft') return sendJson(req, res, 200, await hub.aircraftNow())
+		if (url.pathname === '/api/weather') return sendJson(req, res, 200, await hub.weatherNow(), 'public, max-age=60')
 		if (url.pathname === '/api/flight') {
 			const query = flightQuery(url.searchParams)
 			if (!query) return sendJson(req, res, 400, { error: 'bad hex or callsign' })
-			return sendJson(req, res, 200, await flight(query.hex, query.callsign), 'public, max-age=600')
+			return sendJson(req, res, 200, await hub.flight(query.hex, query.callsign), 'public, max-age=600')
 		}
 		if (url.pathname.startsWith('/api/')) return sendJson(req, res, 404, { error: 'unknown endpoint' })
 		await serveFile(req, res, url.pathname)

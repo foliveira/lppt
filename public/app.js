@@ -709,11 +709,10 @@ function updateNight() {
 
 const compass = (deg) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(deg / 45) % 8]
 
-async function loadWeather() {
+function applyWeather(data) {
 	try {
-		const res = await fetch('/api/weather')
-		if (!res.ok) throw new Error(res.status)
-		weather = await res.json()
+		if (!data || !data.raw) throw new Error('no weather')
+		weather = data
 		const calm = !weather.wspd
 		const variable = typeof weather.wdir !== 'number'
 		$('wind').textContent = calm ? 'Calm' : `${variable ? 'Variable' : `${String(weather.wdir).padStart(3, '0')}° ${compass(weather.wdir)}`} · ${weather.wspd} kt${weather.wgst ? `, gusts ${weather.wgst}` : ''}`
@@ -739,11 +738,9 @@ let feedOk = true
 const project = (lat, lon) => [(lon - map.origin.lon) * map.metres.lon, -(lat - map.origin.lat) * map.metres.lat]
 const turn = (from, to) => ((to - from + 540) % 360) - 180 // the short way round, in degrees
 
-async function loadAircraft() {
+function applyAircraft(data) {
 	try {
-		const res = await fetch('/api/aircraft')
-		if (!res.ok) throw new Error(res.status)
-		const data = await res.json()
+		if (!data || !Array.isArray(data.ac)) throw new Error('no aircraft')
 		feedOk = !data.stale
 		const offset = data.now - Date.now()
 		clockOffset = clockOffset === null ? offset : clockOffset * 0.8 + offset * 0.2
@@ -1364,6 +1361,60 @@ $('flights').addEventListener('click', (e) => {
 })
 $('search').addEventListener('input', updateLists)
 
+// ---------------------------------------------------------------- live data
+
+// The server asks the upstream services once for everybody and pushes the answers down one stream per browser
+// (/api/stream, server-sent events). The stream is open only while the page is in view, so a server with nobody
+// looking asks for nothing. If the stream cannot be had, the same data is fetched every two seconds instead.
+let stream = null
+let polling = null
+let streamFailures = 0
+
+const getJson = (url) => fetch(url).then((r) => (r.ok ? r.json() : null), () => null)
+
+function startPolling() {
+	if (polling) return
+	let weatherAt = 0
+	const tick = async () => {
+		if (document.hidden) return
+		applyAircraft(await getJson('/api/aircraft'))
+		if (Date.now() - weatherAt > 5 * 60000) {
+			weatherAt = Date.now()
+			applyWeather(await getJson('/api/weather'))
+		}
+	}
+	tick()
+	polling = setInterval(tick, 2000)
+}
+
+function connect() {
+	if (document.hidden) {
+		stream?.close()
+		stream = null
+		return
+	}
+	if (stream || polling) return
+	if (!('EventSource' in window)) return startPolling()
+	stream = new EventSource('/api/stream')
+	const parsed = (handle) => (e) => {
+		streamFailures = 0
+		try {
+			handle(JSON.parse(e.data))
+		} catch {}
+	}
+	stream.addEventListener('aircraft', parsed(applyAircraft))
+	stream.addEventListener('weather', parsed(applyWeather))
+	// The browser reconnects by itself after an error. A stream that keeps failing without ever delivering (a proxy
+	// that will not pass it, say) is given up on.
+	stream.onerror = () => {
+		applyAircraft(null)
+		if (++streamFailures < 4) return
+		stream.close()
+		stream = null
+		startPolling()
+	}
+}
+
 // ---------------------------------------------------------------- loop
 
 const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Lisbon', hour: '2-digit', minute: '2-digit' })
@@ -1476,15 +1527,8 @@ async function start() {
 	$('welcome').classList.add('open')
 	setTimeout(() => $('welcome').remove(), 1200)
 
-	loadWeather()
-	setInterval(loadWeather, 5 * 60000)
-	// The feed is asked for only while the page is in view.
-	const poll = () => {
-		if (!document.hidden) loadAircraft()
-	}
-	poll()
-	setInterval(poll, 2000)
-	document.addEventListener('visibilitychange', poll)
+	connect()
+	document.addEventListener('visibilitychange', connect)
 }
 
 start().catch((err) => {

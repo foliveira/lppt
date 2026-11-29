@@ -11,5 +11,10 @@
 		"binding": "ASSETS",
 		"not_found_handling": "404-page"
 	},
+	// The single object that polls the upstream services for everyone (src/worker.mjs, src/hub.mjs).
+	"durable_objects": {
+		"bindings": [{ "name": "HUB", "class_name": "FeedHub" }]
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["FeedHub"] }],
 	"observability": { "enabled": true }
 }
