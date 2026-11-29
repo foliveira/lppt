@@ -712,6 +712,13 @@ export function placeLandmarks(map, inside) {
 		if (out.hideRoad) hides.push(out.hideRoad)
 	}
 	map.buildings = map.buildings.filter((_, i) => !gone.has(i))
-	if (hides.length) map.roads = map.roads.map((cls) => cls.filter((r) => !hides.some((h) => h(r))))
+	if (hides.length) {
+		map.roads = map.roads.map((cls, k) => {
+			const keep = cls.map((r) => !hides.some((h) => h(r)))
+			// The cars' three numbers for each road go with it.
+			if (map.roadInfo?.[k]) map.roadInfo[k] = map.roadInfo[k].filter((_, i) => keep[Math.floor(i / 3)])
+			return cls.filter((_, i) => keep[i])
+		})
+	}
 	return models
 }

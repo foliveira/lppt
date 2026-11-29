@@ -1,8 +1,8 @@
 // Live LPPT: a live, illustrated Lisbon airport.
 //
-// Four layers, bottom to top (see index.html): #base is the map; #night is a multiply tint that follows the sun;
-// #over holds what the night must not dim (lights, labels); #live is redrawn every frame with the aircraft and takes
-// the pointer. #base and #over are slow to draw at wide views, so while the camera moves they are not redrawn: the
+// Five layers, bottom to top (see index.html): #base is the map; #night is a multiply tint that follows the sun;
+// #cars is redrawn every frame with the cars on the roads; #over holds what the night must not dim (lights,
+// labels); #live is redrawn every frame with the aircraft and takes the pointer. #base and #over are slow to draw at wide views, so while the camera moves they are not redrawn: the
 // last drawing is moved and scaled with a CSS transform (they are drawn with a margin beyond the screen's edges for
 // this), and drawn again only when that no longer looks right (see frame()).
 //
@@ -15,6 +15,7 @@ import { modelFor, livery, drawModel, dimensions, PLANE_LIFT } from './planes.js
 import { M, LIFT, TERRAIN_LIFT, TILT, SHADOW, isoU, isoV, ground } from './iso.js'
 import { prepareBuildings, drawBuildings, lightBuildings, walls } from './buildings.js'
 import { placeLandmarks } from './landmarks.js'
+import { busyness, buildNetwork, createTraffic, locate, coveredBy, isHidden } from './cars.js'
 import { setTerrain, elevation, warp, unwarp, densify, groundPath, hillshade, UP, highest } from './terrain.js'
 
 const $ = (id) => document.getElementById(id)
@@ -29,6 +30,8 @@ const over = $('over')
 const live = $('live')
 const ctxBase = base.getContext('2d', { alpha: false })
 const ctxOver = over.getContext('2d')
+const carsCanvas = $('cars')
+const ctxCars = carsCanvas.getContext('2d')
 const ctx = live.getContext('2d')
 
 let W = 0
@@ -297,8 +300,8 @@ function resize() {
 	// Enough for a short drag, while the drawing (1.9 times the screen's area on a laptop, which takes as much longer
 	// to draw) and its memory stay within reason.
 	margin = Math.round(Math.min(200, 0.15 * Math.max(W, H)))
-	live.width = Math.round(W * dpr)
-	live.height = Math.round(H * dpr)
+	live.width = carsCanvas.width = Math.round(W * dpr)
+	live.height = carsCanvas.height = Math.round(H * dpr)
 	for (const c of [base, over]) {
 		c.width = Math.round((W + 2 * margin) * dpr)
 		c.height = Math.round((H + 2 * margin) * dpr)
@@ -727,6 +730,113 @@ function applyWeather(data) {
 	} catch {
 		$('wx').textContent = 'Unavailable'
 	}
+}
+
+// ---------------------------------------------------------------- cars
+
+// The cars are made up (cars.js): how many and how fast follows the hour in Lisbon, not the real roads. They are
+// drawn above the night's tint, so they are darkened here and carry their own lights.
+let traffic = null
+let covered = null
+let busy = 0
+const carAt = {}
+
+function startCars(solid) {
+	if (params.get('cars') === 'off' || !map.roadInfo) return
+	traffic = createTraffic(buildNetwork(map.roads, map.roadInfo))
+	covered = coveredBy(solid)
+	busy = busyness()
+	traffic.fill(busy)
+}
+
+function drawCars(dt) {
+	const c = ctxCars
+	screen(c)
+	c.clearRect(0, 0, W, H)
+	if (!traffic) return
+	traffic.step(dt, busy)
+	const z = cam.z
+	// Too small to see from far away: they fade in as the view comes closer.
+	const near = clamp((z - 0.13) / 0.09, 0, 1)
+	if (!near) return
+	const view = worldView()
+	const [ma, mb, mc, md] = M
+	const dark = night * 0.7
+	const lit = night > 0.35
+	const quad = (sx, sy, fx, fy, rx, ry, a, b, half) => {
+		c.beginPath()
+		c.moveTo(sx + fx * a + rx * half, sy + fy * a + ry * half)
+		c.lineTo(sx + fx * b + rx * half, sy + fy * b + ry * half)
+		c.lineTo(sx + fx * b - rx * half, sy + fy * b - ry * half)
+		c.lineTo(sx + fx * a - rx * half, sy + fy * a - ry * half)
+		c.fill()
+	}
+	for (const car of traffic.cars) {
+		locate(car, carAt)
+		const { x, y, ux, uy } = carAt
+		// Behind a building the car is still there, but must not be drawn over the wall.
+		car.shown = clamp(car.shown + (isHidden(car, covered) ? -1 : 1) * dt * 6, 0, 1)
+		if (x < view.x0 - 20 || x > view.x1 + 20 || y < view.y0 - 20 || y > view.y1 + 20 || !onIsland(x, y)) continue
+		const alpha = car.fade * car.shown * near
+		if (alpha < 0.03) continue
+		const [sx, sy] = toScreen(x, y)
+		// One metre forwards and one metre to the right, on screen.
+		const fx = (ma * ux + mc * uy) * z
+		const fy = (mb * ux + md * uy) * z
+		const rx = (-ma * uy + mc * ux) * z
+		const ry = (-mb * uy + md * ux) * z
+		const long = car.len * z
+		c.globalAlpha = alpha
+		if (long < 5) {
+			// A dot. At night it is the car's lights: white coming towards the viewer, red going away.
+			const r = Math.max(0.75, car.wid * z * 0.5)
+			c.fillStyle = lit ? (fy > 0 ? '#fff0c2' : '#ff5b47') : car.colour
+			c.fillRect(sx - r, sy - r, 2 * r, 2 * r)
+			if (!lit && dark) {
+				c.fillStyle = `rgb(14 20 44 / ${dark})`
+				c.fillRect(sx - r, sy - r, 2 * r, 2 * r)
+			}
+			continue
+		}
+		const h = car.len / 2
+		const w = car.wid / 2
+		// Its shadow, a little to the east as every shadow on the map.
+		c.fillStyle = `rgb(40 30 24 / ${0.22 * (1 - night)})`
+		const ox = (ma * SHADOW[0] + mc * SHADOW[1]) * z * 1.2
+		const oy = (mb * SHADOW[0] + md * SHADOW[1]) * z * 1.2
+		quad(sx + ox, sy + oy, fx, fy, rx, ry, -h, h, w)
+		c.fillStyle = car.colour
+		quad(sx, sy, fx, fy, rx, ry, -h, h, w)
+		if (long > 9 && car.len < 8) {
+			// The glass, and the roof inside it.
+			c.fillStyle = '#39454f'
+			quad(sx, sy, fx, fy, rx, ry, -h * 0.62, h * 0.38, w * 0.84)
+			c.fillStyle = car.colour
+			quad(sx, sy, fx, fy, rx, ry, -h * 0.4, h * 0.1, w * 0.78)
+		}
+		if (dark) {
+			c.fillStyle = `rgb(14 20 44 / ${dark})`
+			quad(sx, sy, fx, fy, rx, ry, -h, h, w)
+		}
+		if (lit) {
+			c.globalAlpha = alpha * night
+			// The beam on the road ahead, the headlights and the tail lights.
+			c.fillStyle = 'rgb(255 236 180 / 0.16)'
+			c.beginPath()
+			c.moveTo(sx + fx * h, sy + fy * h)
+			c.lineTo(sx + fx * (h + 16) + rx * 3.2, sy + fy * (h + 16) + ry * 3.2)
+			c.lineTo(sx + fx * (h + 16) - rx * 3.2, sy + fy * (h + 16) - ry * 3.2)
+			c.fill()
+			const r = Math.max(0.7, 0.22 * z)
+			for (const side of [-0.7, 0.7]) {
+				c.fillStyle = '#fff3cf'
+				c.fillRect(sx + fx * h + rx * w * side - r, sy + fy * h + ry * w * side - r, 2 * r, 2 * r)
+				c.fillStyle = '#ff4a38'
+				c.fillRect(sx - fx * h + rx * w * side - r, sy - fy * h + ry * w * side - r, 2 * r, 2 * r)
+			}
+		}
+	}
+	c.globalAlpha = 1
 }
 
 // ---------------------------------------------------------------- aircraft
@@ -1448,6 +1558,7 @@ function frame(time) {
 		lastSlow = time
 		$('clock').textContent = clock.format(new Date())
 		updateNight()
+		busy = busyness()
 		if (selected) updatePlanePanel()
 	}
 	moveClouds(dt)
@@ -1470,6 +1581,7 @@ function frame(time) {
 	const d = drift()
 	const transform = d.k === 1 && !d.tx && !d.ty ? '' : `translate(${d.tx}px, ${d.ty}px) scale(${d.k})`
 	if (transform !== shown) base.style.transform = over.style.transform = shown = transform
+	drawCars(dt)
 	drawLive(time)
 }
 
@@ -1528,7 +1640,9 @@ async function start() {
 	map = await res.json()
 	setTerrain(map.terrain)
 	// Before the paths: the landmarks take their buildings, and the roads under the bridge, out of the map.
+	const solid = map.buildings // all of them: a landmark's model hides the road behind it as its buildings did
 	paths = buildPaths(placeLandmarks(map, onIsland))
+	startCars(solid)
 	home()
 	updateNight()
 	requestAnimationFrame(frame)
