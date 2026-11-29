@@ -15,6 +15,7 @@ The idea comes from [tinysfo.com](https://tinysfo.com), which does the same for 
 - Click a plane to see its flight, route, type and speed. You can follow it or search for it.
 - The current wind, weather and the runway in use.
 - At night the map gets dark and the runway and taxiway lights come on.
+- Famous places have their own models: Torre Vasco da Gama, Ponte Vasco da Gama, MEO Arena, the Oceanário, Gare do Oriente, the São Gabriel and São Rafael towers, the Alvalade and Luz stadiums, and Campo Pequeno.
 
 Useful keys: `+` and `-` zoom, the arrow keys move the map, `0` goes back to the start view, `Esc` closes the plane panel.
 
@@ -64,6 +65,7 @@ Everything the browser needs is in `public/`. It draws on canvases and loads not
 | `iso.js` | The angled view |
 | `terrain.js` | The height of the ground and its shading |
 | `buildings.js` | Buildings with walls, roofs and shadows |
+| `landmarks.js` | Models of famous buildings, in place of plain boxes |
 | `planes.js` | Plane shapes, sizes and airline colours |
 | `sky.js` | Where the sun is, for day and night |
 | `data/airport.json` | The map itself |
@@ -128,6 +130,8 @@ node scripts/build-map.mjs
 ```
 
 Building heights come from OpenStreetMap when they are there. If not, the script guesses from the kind of building and its size.
+
+The landmark models replace the OpenStreetMap buildings they stand on. If a rebuild of the map no longer has those buildings, the model is left out, the plain buildings stay, and the browser console shows a warning.
 
 ## Good to know
 

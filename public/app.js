@@ -14,6 +14,7 @@ import { nightLevel } from './sky.js'
 import { modelFor, livery, drawModel, dimensions, PLANE_LIFT } from './planes.js'
 import { M, LIFT, TERRAIN_LIFT, TILT, SHADOW, isoU, isoV, ground } from './iso.js'
 import { prepareBuildings, drawBuildings, lightBuildings, walls } from './buildings.js'
+import { placeLandmarks } from './landmarks.js'
 import { setTerrain, elevation, warp, unwarp, densify, groundPath, hillshade, UP, highest } from './terrain.js'
 
 const $ = (id) => document.getElementById(id)
@@ -180,7 +181,7 @@ function isoBox(features) {
 	return box
 }
 
-function buildPaths() {
+function buildPaths(landmarks) {
 	const outline = islandOutline(map.bounds)
 	const island = new Path2D()
 	ringsPath(island, [outline])
@@ -218,7 +219,7 @@ function buildPaths() {
 		holds: lines(map.holds),
 		standLines: lines(map.standLines),
 		jetBridges: lines(map.jetBridges),
-		buildings: prepareBuildings(map, onIsland),
+		buildings: prepareBuildings(map, onIsland, landmarks),
 	}
 }
 
@@ -615,11 +616,12 @@ function drawOver() {
 		}
 	}
 	for (const l of map.labels) {
-		if (l.kind === 'apron' ? z < 0.6 || z > 2.5 : l.kind === 'building' ? z < 0.5 : z < 0.14) continue
+		if (l.kind === 'apron' ? z < 0.6 || z > 2.5 : l.kind === 'building' ? z < 0.5 : l.kind === 'landmark' ? z < 0.3 : z < 0.14) continue
 		// Names of buildings sit on their roofs.
 		const p = on(l.x, l.y, 80, l.h || 0)
 		if (!p) continue
 		if (l.kind === 'terminal') label(c, l.text, p[0], p[1], { size: z > 0.5 ? 13 : 11, weight: 700, fill: ink, halo })
+		else if (l.kind === 'landmark') label(c, l.text, p[0], p[1] - 10, { size: 11, weight: 600, fill: dark ? '#d5dce2' : '#4f5a64', halo })
 		else label(c, l.text, p[0], p[1], { size: 10, weight: 500, fill: dark ? '#b9c2ca' : '#7a838c', halo })
 	}
 	if (z > 0.11) {
@@ -1524,7 +1526,8 @@ async function start() {
 	const res = await fetch('/data/airport.json')
 	map = await res.json()
 	setTerrain(map.terrain)
-	paths = buildPaths()
+	// Before the paths: the landmarks take their buildings, and the roads under the bridge, out of the map.
+	paths = buildPaths(placeLandmarks(map, onIsland))
 	home()
 	updateNight()
 	requestAnimationFrame(frame)
