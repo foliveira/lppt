@@ -547,6 +547,54 @@ const LANDMARKS = [
 		},
 	},
 	{
+		// Estádio da Luz: a bowl behind silver louvres, red seats, and a light roof hung from four red arches, one
+		// over each side, standing on feet at the corners.
+		name: 'Estádio da Luz',
+		claims: { main: [38.752692, -9.184687] },
+		build({ main }) {
+			const b = main[0]
+			if (b.rings.length < 2) return null
+			const o = centroid(b.rings[0])
+			const N = 72
+			const outer = resample(b.rings[0], N, o)
+			const pitch = resample(b.rings[1], N, o)
+			const eave = between(outer, pitch, 0.6)
+			const ROOF = 34
+			const m = new Model()
+			m.loft([at(outer, 0), at(outer, 30)], (j) => (j % 3 === 0 ? '#b9c0c6' : '#d3d8dc'), { glow: GLOW })
+			m.loft([at(outer, 30), at(eave, ROOF)], '#eef0f0', { out: [0, 0, 1] })
+			m.loft([at(eave, ROOF), at(eave, 27)], '#d6d9db', { twoSided: true })
+			m.loft([at(pitch, 1), at(eave, 27)], (j) => (j % 9 === 0 ? '#9e1b25' : '#c8202e'), { twoSided: true })
+			m.face(at(pitch, 0.3), '#62a952', { out: [0, 0, 1] })
+			// The arches: one over each side, leaning in from the corners, with hangers down to the roof.
+			const f = frame(b.rings[0])
+			const RED = '#d22630'
+			const PEAK = 62
+			const arch = (from, to) => {
+				const alongU = from[1] === to[1]
+				const pts = []
+				for (let i = 0; i <= 16; i++) {
+					const t = i / 16
+					// Halfway along, the arch stands over the roof, 15% in from the line between its feet.
+					const inward = 1 - 0.15 * Math.sin(Math.PI * t)
+					const u = from[0] + (to[0] - from[0]) * t
+					const v = from[1] + (to[1] - from[1]) * t
+					const [x, y] = alongU ? f.at(u, v * inward) : f.at(u * inward, v)
+					pts.push([x, y, 4 * PEAK * t * (1 - t)])
+				}
+				for (let i = 0; i < 16; i++) m.beam(pts[i], pts[i + 1], 2.6, RED)
+				for (let i = 2; i <= 14; i += 2) if (pts[i][2] > ROOF + 4) m.line([pts[i], [pts[i][0], pts[i][1], ROOF]], '#8c9196', 0.3)
+			}
+			const cu = f.L * 0.47
+			const cv = f.W * 0.47
+			arch([-cu, -cv], [cu, -cv])
+			arch([-cu, cv], [cu, cv])
+			arch([-cu, -cv], [-cu, cv])
+			arch([cu, -cv], [cu, cv])
+			return { models: [m], label: { x: o[0], y: o[1], h: PEAK + 4 } }
+		},
+	},
+	{
 		// Campo Pequeno: the round red-brick bullring of 1892 in the Moorish revival style, crenellated, with four
 		// octagonal towers under onion domes and a light roof over the ring.
 		name: 'Campo Pequeno',

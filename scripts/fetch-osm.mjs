@@ -1,7 +1,7 @@
 // Downloads the OpenStreetMap data the map is built from. Run: node scripts/fetch-osm.mjs
 import { writeFile, mkdir } from 'node:fs/promises'
 
-const BBOX = '38.735,-9.185,38.815,-9.085' // south,west,north,east
+const BBOX = '38.735,-9.1875,38.815,-9.085' // south,west,north,east
 const AIRPORT = '38.752,-9.160,38.805,-9.105'
 const query = `
 [out:json][timeout:120][bbox:${BBOX}];

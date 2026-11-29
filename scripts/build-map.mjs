@@ -7,7 +7,7 @@ import { file as demFile, mosaic } from './dem.mjs'
 import { TERRAIN_LIFT, TILT, VIEWER } from '../public/iso.js'
 
 const ORIGIN = { lat: 38.7756, lon: -9.1354 }
-const BBOX = { s: 38.735, w: -9.185, n: 38.815, e: -9.085 }
+const BBOX = { s: 38.735, w: -9.1875, n: 38.815, e: -9.085 }
 const rad = Math.PI / 180
 const M_LAT = 111132.92 - 559.82 * Math.cos(2 * ORIGIN.lat * rad) + 1.175 * Math.cos(4 * ORIGIN.lat * rad)
 const M_LON = 111412.84 * Math.cos(ORIGIN.lat * rad) - 93.5 * Math.cos(3 * ORIGIN.lat * rad)

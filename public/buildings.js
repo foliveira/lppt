@@ -387,7 +387,7 @@ export function prepareBuildings(map, inside, models = []) {
 	}
 
 	// One block of paths for each layer and cell, so a zoomed-in view only fills what it shows.
-	const blank = (l) => ({ layer: l, u0: Infinity, u1: -Infinity, v0: Infinity, v1: -Infinity, walls: new Map(), roofs: new Map(), glow: new Map(), models: [], mask: null })
+	const blank = (l) => ({ layer: l, u0: Infinity, u1: -Infinity, v0: Infinity, v1: -Infinity, walls: new Map(), roofs: new Map(), glow: new Map(), models: [], mask: null, cover: null })
 	const grow = (e, it) => {
 		e.u0 = Math.min(e.u0, it.u0)
 		e.u1 = Math.max(e.u1, it.u1)
@@ -402,6 +402,7 @@ export function prepareBuildings(map, inside, models = []) {
 		if (!e) cells.set(k, (e = blank(layer[i])))
 		grow(e, it)
 		if (it.model) {
+			let glowing = false
 			for (const op of it.model.ops) {
 				const path = new Path2D()
 				for (const p of op.polys) {
@@ -411,6 +412,9 @@ export function prepareBuildings(map, inside, models = []) {
 				e.models.push({ ...op, path })
 				if (op.fill && !op.alpha) (e.mask ||= new Path2D()).addPath(path)
 				if (op.glow) pathIn(e.glow, op.glow).addPath(path)
+				// What the model paints in front of its own lit faces keeps their light off it.
+				else if (glowing && op.fill && !op.alpha) (e.cover ||= new Path2D()).addPath(path)
+				glowing ||= !!op.glow
 			}
 		}
 		for (const p of it.pieces) {
@@ -503,6 +507,12 @@ export function lightBuildings(c, entries, view, night, cut) {
 		for (const [colour, path] of e.glow) {
 			c.fillStyle = colour
 			c.fill(path)
+		}
+		if (e.cover) {
+			c.globalCompositeOperation = 'destination-out'
+			c.globalAlpha = 1
+			c.fillStyle = '#000'
+			c.fill(e.cover)
 		}
 		c.fillStyle = '#000'
 	}
