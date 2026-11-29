@@ -198,8 +198,9 @@ const pathIn = (map, key) => {
 }
 
 // `inside(x, y)` says whether a point is on the map: a building that is not wholly on it is left out, so that none
-// hangs over the edge of the slab.
-export function prepareBuildings(map, inside) {
+// hangs over the edge of the slab. `models` are the landmarks, prepared by landmarks.js; each one is painted in its
+// own order, as one building among the others.
+export function prepareBuildings(map, inside, models = []) {
 	// Each building is one or more stacked blocks ("pieces") with a style.
 	const items = []
 	// Two sets of shadows: all of them, and for wide views only those of buildings tall enough for their shadow to
@@ -270,6 +271,41 @@ export function prepareBuildings(map, inside) {
 			}
 		}
 	}
+	const addModel = (m) => {
+		const outer = m.hull
+		for (let i = 0; i < outer.length; i += 2) if (!inside(outer[i], outer[i + 1])) return
+		let u0 = Infinity
+		let u1 = -Infinity
+		let v0 = Infinity
+		let v1 = -Infinity
+		for (const op of m.ops) {
+			for (const p of op.polys) {
+				for (let i = 0; i < p.length; i += 2) {
+					u0 = Math.min(u0, p[i])
+					u1 = Math.max(u1, p[i])
+					v0 = Math.min(v0, p[i + 1])
+					v1 = Math.max(v1, p[i + 1])
+				}
+			}
+		}
+		const ou = new Float64Array(outer.length / 2)
+		const ov = new Float64Array(outer.length / 2)
+		let key = -Infinity
+		for (let i = 0; i < outer.length; i += 2) {
+			ou[i / 2] = isoU(outer[i], outer[i + 1])
+			ov[i / 2] = isoV(outer[i], outer[i + 1])
+			key = Math.max(key, ov[i / 2])
+		}
+		items.push({ pieces: [], model: m, u0, u1, v0, v1, ou, ov, key })
+		// Each face's shadow goes in the cell of its own first point, as a long model reaches across several.
+		for (const s of m.shadows) {
+			for (const cells of [shadowCells, wideCells]) {
+				const path = cellAt(cells, s[0], s[1])
+				path.moveTo(s[0], s[1])
+				for (let i = 2; i < s.length; i += 2) path.lineTo(s[i], s[i + 1])
+			}
+		}
+	}
 	// At night the terminals are lit, and the windows of the tall blocks. Lighting every building of a few floors
 	// took longer than all the rest of the night layer, for a glow that barely shows.
 	for (const [h, ...rings] of map.buildings) add([{ rings, base: 0, top: h, style: roofStyle(h) }], h >= 20 ? GLOW.city : null)
@@ -284,6 +320,7 @@ export function prepareBuildings(map, inside) {
 			{ rings: cab, base: h - 5, top: h, style: STYLES.cab },
 		])
 	}
+	for (const m of models) addModel(m)
 
 	// Pairs that overlap on screen, found through a coarse grid, each pair settled once.
 	const n = items.length
@@ -350,7 +387,7 @@ export function prepareBuildings(map, inside) {
 	}
 
 	// One block of paths for each layer and cell, so a zoomed-in view only fills what it shows.
-	const blank = (l) => ({ layer: l, u0: Infinity, u1: -Infinity, v0: Infinity, v1: -Infinity, walls: new Map(), roofs: new Map(), glow: new Map() })
+	const blank = (l) => ({ layer: l, u0: Infinity, u1: -Infinity, v0: Infinity, v1: -Infinity, walls: new Map(), roofs: new Map(), glow: new Map(), models: [], mask: null, cover: null })
 	const grow = (e, it) => {
 		e.u0 = Math.min(e.u0, it.u0)
 		e.u1 = Math.max(e.u1, it.u1)
@@ -364,6 +401,22 @@ export function prepareBuildings(map, inside) {
 		let e = cells.get(k)
 		if (!e) cells.set(k, (e = blank(layer[i])))
 		grow(e, it)
+		if (it.model) {
+			let glowing = false
+			for (const op of it.model.ops) {
+				const path = new Path2D()
+				for (const p of op.polys) {
+					path.moveTo(p[0], p[1])
+					for (let i = 2; i < p.length; i += 2) path.lineTo(p[i], p[i + 1])
+				}
+				e.models.push({ ...op, path })
+				if (op.fill && !op.alpha) (e.mask ||= new Path2D()).addPath(path)
+				if (op.glow) pathIn(e.glow, op.glow).addPath(path)
+				// What the model paints in front of its own lit faces keeps their light off it.
+				else if (glowing && op.fill && !op.alpha) (e.cover ||= new Path2D()).addPath(path)
+				glowing ||= !!op.glow
+			}
+		}
 		for (const p of it.pieces) {
 			const st = p.style
 			for (const r of p.rings) walls(r, p.bottom, p.upper, (lit) => pathIn(e.walls, lit ? st.lit : st.shade))
@@ -405,7 +458,33 @@ export function drawBuildings(c, entries, view, z) {
 				c.stroke(path)
 			}
 		}
+		if (e.models.length) {
+			paintModels(c, e.models, z)
+			c.lineWidth = 0.7 / z
+		}
 	}
+}
+
+// A landmark's faces and lines, back to front. Each fill is also traced in its own colour, a hair wide, so that
+// the seams between neighbouring faces do not let the ground show through.
+function paintModels(c, ops, z) {
+	for (const op of ops) {
+		c.globalAlpha = op.alpha || 1
+		if (op.fill) {
+			c.fillStyle = op.fill
+			c.fill(op.path)
+			if (!op.alpha) {
+				c.strokeStyle = op.fill
+				c.lineWidth = 0.5 / z
+				c.stroke(op.path)
+			}
+		} else {
+			c.strokeStyle = op.stroke
+			c.lineWidth = Math.max(op.width, 0.6 / z)
+			c.stroke(op.path)
+		}
+	}
+	c.globalAlpha = 1
 }
 
 // The night's light on the buildings, painted back to front over the street lighting with the context in iso space.
@@ -420,6 +499,7 @@ export function lightBuildings(c, entries, view, night, cut) {
 			c.globalAlpha = 1
 			for (const path of e.walls.values()) c.fill(path)
 			for (const path of e.roofs.values()) c.fill(path)
+			if (e.mask) c.fill(e.mask)
 		}
 		if (!e.glow.size) continue
 		c.globalCompositeOperation = 'lighter'
@@ -427,6 +507,12 @@ export function lightBuildings(c, entries, view, night, cut) {
 		for (const [colour, path] of e.glow) {
 			c.fillStyle = colour
 			c.fill(path)
+		}
+		if (e.cover) {
+			c.globalCompositeOperation = 'destination-out'
+			c.globalAlpha = 1
+			c.fillStyle = '#000'
+			c.fill(e.cover)
 		}
 		c.fillStyle = '#000'
 	}
