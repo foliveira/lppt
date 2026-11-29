@@ -742,6 +742,7 @@ function applyAircraft(data) {
 	try {
 		if (!data || !Array.isArray(data.ac)) throw new Error('no aircraft')
 		feedOk = !data.stale
+		if (data.source) $('p-source').textContent = data.source
 		const offset = data.now - Date.now()
 		clockOffset = clockOffset === null ? offset : clockOffset * 0.8 + offset * 0.2
 		for (const a of data.ac) {

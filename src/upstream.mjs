@@ -15,9 +15,32 @@ async function getJson(url, ms = 8000) {
 	return res.json()
 }
 
-// adsb.fi asks for at most one request a second on its open data API.
+// Community ADS-B networks that serve the same readsb-style JSON. Each asks for at most about one request a
+// second. Some refuse requests from particular networks (adsb.fi answers 403 to Cloudflare Workers), so when one
+// fails the next is tried, and whichever answered last is asked first from then on.
+const FEEDS = [
+	{ name: 'adsb.fi', url: `https://opendata.adsb.fi/api/v3/lat/${AIRPORT.lat}/lon/${AIRPORT.lon}/dist/${RADIUS_NM}` },
+	{ name: 'adsb.lol', url: `https://api.adsb.lol/v2/point/${AIRPORT.lat}/${AIRPORT.lon}/${RADIUS_NM}` },
+]
+let preferred = 0
+
 export async function loadAircraft() {
-	const data = await getJson(`https://opendata.adsb.fi/api/v3/lat/${AIRPORT.lat}/lon/${AIRPORT.lon}/dist/${RADIUS_NM}`)
+	let data = null
+	let source = ''
+	const errors = []
+	for (let i = 0; i < FEEDS.length && !data; i++) {
+		const at = (preferred + i) % FEEDS.length
+		try {
+			const answer = await getJson(FEEDS[at].url, 5000)
+			if (!Array.isArray(answer.ac || answer.aircraft)) throw new Error(`${FEEDS[at].name} sent no aircraft list`)
+			data = answer
+			source = FEEDS[at].name
+			preferred = at
+		} catch (err) {
+			errors.push(err.message)
+		}
+	}
+	if (!data) throw new Error(errors.join('; '))
 	const now = data.now || Date.now()
 	const ac = []
 	for (const a of data.ac || data.aircraft || []) {
@@ -42,7 +65,7 @@ export async function loadAircraft() {
 			seen: a.seen_pos ?? a.seen ?? 0,
 		})
 	}
-	return { now, ac }
+	return { now, source, ac }
 }
 
 export async function loadWeather() {

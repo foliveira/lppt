@@ -24,7 +24,7 @@ All live data goes through one Durable Object, `FeedHub`, of which there is a si
 
 Two things to know before relying on it:
 
-- Workers leave Cloudflare from addresses shared with other customers, so adsb.fi's limit of one request a second per address may be hit by traffic that is not ours. If the feed starts failing, the page shows a notice and keeps the last positions.
+- adsb.fi answers 403 to requests from Cloudflare Workers, so the deployed site falls back to adsb.lol, which serves the same format (`FEEDS` in `src/upstream.mjs`; the one that answered last is asked first). If every feed fails, the page shows a notice and keeps the last positions.
 - To use your own domain, add a `routes` entry with `custom_domain: true` to `wrangler.jsonc`.
 
 ## How it works
@@ -35,7 +35,7 @@ Two things to know before relying on it:
 - Aircraft in the air are drawn above their shadow, at the runway's level plus their height over the runway squeezed to about a third, so arrivals come down onto the runway; over higher ground they keep that squeezed height above it instead.
 - The map's two lower canvases are slow to draw at wide views, so they are drawn with a margin beyond the screen's edges and, while the camera moves, only shifted and scaled with a CSS transform. They are drawn again when the margin runs out (or, once the camera rests, when less than a third of it is left), when a zoomed drawing comes to rest, and every second during a long zoom. The aircraft canvas is drawn every frame.
 - Browsers never talk to the data sources. `src/hub.mjs` is a single poller that asks each source once per interval and hands the answer to every subscriber; `server.mjs` (local) keeps one in memory and `src/worker.mjs` (Cloudflare) keeps one in a Durable Object. The requests themselves are in `src/upstream.mjs`.
-  - `/api/stream`: server-sent events, one stream per open page. `aircraft` every 2 s (adsb.fi open data, 7 nm around the airport) and `weather` when the LPPT METAR from aviationweather.gov is refreshed, every 5 minutes. The page closes its stream while hidden, and with no streams open nothing is asked upstream.
+  - `/api/stream`: server-sent events, one stream per open page. `aircraft` every 2 s (adsb.fi or adsb.lol open data, 7 nm around the airport) and `weather` when the LPPT METAR from aviationweather.gov is refreshed, every 5 minutes. The page closes its stream while hidden, and with no streams open nothing is asked upstream.
   - `/api/aircraft` and `/api/weather`: the same data as plain JSON, used by the page only if the stream cannot be opened.
   - `/api/flight?hex=&callsign=`: route and airframe from adsbdb, asked for once per aircraft and kept 6 hours.
 - `public/data/airport.json` is the map, baked from OpenStreetMap and a terrain model. Rebuild it with `npm run map` (downloads through Overpass, and the terrain tiles with `scripts/fetch-dem.mjs`, into `.cache/`, then projects and simplifies), or with `node scripts/build-map.mjs` alone from the last download. Building heights come from the `height` and `building:levels` tags, otherwise from the building's type or size. The terrain is resampled from Mapzen's Terrain Tiles (zoom 13, about 15 m per pixel) to a 40 m grid, smoothed, and stored in decimetres; `scripts/dem.mjs` reads the tiles with its own small PNG decoder.
@@ -50,7 +50,7 @@ Two things to know before relying on it:
 
 ## Data
 
-Map data © OpenStreetMap contributors (ODbL). Aircraft positions from adsb.fi. Routes and airframes from adsbdb. Weather from aviationweather.gov.
+Map data © OpenStreetMap contributors (ODbL). Aircraft positions from adsb.fi or adsb.lol (ODbL). Routes and airframes from adsbdb. Weather from aviationweather.gov.
 
 Terrain from Mapzen's Terrain Tiles on AWS ([attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)). For this area: Europe terrain data produced using Copernicus data and information funded by the European Union (EU-DEM layers); SRTM and GMTED2010 terrain data courtesy of the U.S. Geological Survey; global ETOPO1 terrain data from the U.S. National Oceanic and Atmospheric Administration.
 
