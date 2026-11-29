@@ -47,6 +47,9 @@
 				pointer-events: none;
 				will-change: transform;
 			}
+			#cars {
+				pointer-events: none;
+			}
 			#night {
 				position: fixed;
 				inset: 0;
@@ -385,10 +388,11 @@
 		</style>
 	</head>
 	<body>
-		<!-- Bottom to top: the map, the night's darkness multiplied over it, then lights and labels (which the night
-		     must not dim), then the aircraft on the canvas that also takes the pointer. -->
+		<!-- Bottom to top: the map, the night's darkness multiplied over it, the cars, then lights and labels (which
+		     the night must not dim), then the aircraft on the canvas that also takes the pointer. -->
 		<canvas id="base"></canvas>
 		<div id="night"></div>
+		<canvas id="cars"></canvas>
 		<canvas id="over"></canvas>
 		<canvas id="live"></canvas>
 

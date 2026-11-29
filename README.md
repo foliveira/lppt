@@ -14,12 +14,13 @@ The idea comes from [tinysfo.com](https://tinysfo.com), which does the same for 
 - Live planes, drawn to scale in their airline's colours.
 - Click a plane to see its flight, route, type and speed. You can follow it or search for it.
 - The current wind, weather and the runway in use.
+- Cars on the main roads. They are not real cars. There are more of them, and they go slower, at the hours when Lisbon's roads are busy.
 - At night the map gets dark and the runway and taxiway lights come on.
 - Famous places have their own drawings: Torre Vasco da Gama, Ponte Vasco da Gama, MEO Arena, the Oceanário, Gare do Oriente, the São Gabriel and São Rafael towers, the Alvalade and Luz stadiums, and Campo Pequeno.
 
 Useful keys: `+` and `-` zoom, the arrow keys move the map, `0` goes back to the start view, `Esc` closes the plane panel.
 
-Add `?sky=night` or `?sky=day` to the address to force night or day.
+Add `?sky=night` or `?sky=day` to the address to force night or day. Add `?cars=off` to hide the cars.
 
 ## Run it on your computer
 
@@ -67,6 +68,7 @@ Everything the browser needs is in `public/`. It draws on canvases and loads not
 | `buildings.js` | Buildings with walls, roofs and shadows |
 | `landmarks.js` | Drawings of famous buildings, in place of plain boxes |
 | `planes.js` | Plane shapes, sizes and airline colours |
+| `cars.js` | The made-up cars: how many there are, where they drive and what hides them |
 | `sky.js` | Where the sun is, for day and night |
 | `data/airport.json` | The map itself |
 
@@ -135,12 +137,23 @@ The landmark drawings replace the OpenStreetMap buildings they stand on. If a re
 
 A landmark is a flat drawing, not a 3D model. The map is always seen from the same angle and lit from the same side, so each landmark is drawn once for that view: walls in a lit or a shaded tone, round parts as one shape with a blend of light across it, and lines for floors, ribs and cables. Its shadow and its place among the other buildings come from simple blocks on its real footprint.
 
+### The cars
+
+No free service gives the positions of real cars, so the page makes them up. It does not ask any server for them.
+
+The map file says, for each main road, whether it is one-way, how many lanes it has and its speed limit. These come from OpenStreetMap. Where a road has no lane count or no limit, the page uses a usual value for that kind of road.
+
+The number of cars and their speed follow the clock in Lisbon. Working days have a peak around 08:30 and another around 18:00. Nights and weekends are quieter. A car drives on the right, follows its road, and at the end picks one of the roads that continue from there. Where the road leaves the map or enters a tunnel, the car fades out and a new one appears somewhere else.
+
+Cars do not stop at lights or for each other. They appear only when you zoom in a little.
+
 ## Good to know
 
 - Routes come from a public list made by volunteers. Sometimes it is wrong. If a route does not include Lisbon, the page hides it.
 - Plane positions come from volunteers with radio receivers. A plane on the ground can go quiet for half a minute.
 - The hills are drawn 1.6 times taller than they are, so you can see them.
 - adsb.fi allows its data for personal, non-commercial use.
+- The cars are made up. They show the usual traffic for the hour, not today's traffic.
 - Do not use this for navigation.
 
 ## Where the data comes from
