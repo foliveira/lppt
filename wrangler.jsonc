@@ -1,0 +1,15 @@
+// Cloudflare Workers configuration. Deploy with `npm run deploy` (needs `npx wrangler login` once).
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "lppt",
+	"main": "src/worker.mjs",
+	"compatibility_date": "2026-11-01",
+	// public/ is uploaded as static assets and served without running the Worker. Anything that is not a file there
+	// (the /api/ routes) goes to src/worker.mjs.
+	"assets": {
+		"directory": "./public",
+		"binding": "ASSETS",
+		"not_found_handling": "404-page"
+	},
+	"observability": { "enabled": true }
+}
