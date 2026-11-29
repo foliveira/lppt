@@ -3,9 +3,20 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-		<title>Tiny LIS</title>
-		<meta name="description" content="A tiny, live Lisbon airport: real flights land on runway 02/20, taxi to their stands and take off again." />
+		<title>Live LPPT</title>
+		<meta name="description" content="A small live model of Lisbon's Humberto Delgado Airport: real flights land on runway 02/20, taxi to their stands and take off again." />
+		<link rel="canonical" href="https://lppt.live/" />
+		<meta property="og:type" content="website" />
+		<meta property="og:url" content="https://lppt.live/" />
+		<meta property="og:title" content="Live LPPT" />
+		<meta property="og:description" content="A small live model of Lisbon's Humberto Delgado Airport: real flights land on runway 02/20, taxi to their stands and take off again." />
+		<meta property="og:image" content="https://lppt.live/og.png" />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta name="twitter:card" content="summary_large_image" />
 		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+		<link rel="preload" href="/logo.svg" as="image" fetchpriority="high" />
 		<link rel="modulepreload" href="/app.js" />
 		<link rel="preload" href="/data/airport.json" as="fetch" crossorigin />
 		<style>
@@ -315,10 +326,45 @@
 				background: #cfe1e3;
 				transition: opacity 0.9s ease;
 			}
+			/* While the map loads: the shield, rocking like a ship at anchor. The paragraph stays empty unless loading fails. */
+			#welcome {
+				align-content: center;
+				gap: 18px;
+			}
+			#welcome img {
+				width: min(132px, 34vw);
+				height: auto;
+				transform-origin: 50% 85%;
+				animation: rock 2.4s ease-in-out infinite;
+				filter: drop-shadow(0 6px 10px rgb(34 48 58 / 0.18));
+			}
+			@keyframes rock {
+				0%,
+				100% {
+					transform: rotate(-4deg);
+				}
+				50% {
+					transform: rotate(4deg) translateY(-3px);
+				}
+			}
+			@media (prefers-reduced-motion: reduce) {
+				#welcome img {
+					animation: none;
+				}
+			}
 			#welcome p {
-				font-size: clamp(20px, 5vw, 32px);
-				font-weight: 600;
+				margin: 0;
+				padding: 0 24px;
+				max-width: 420px;
+				text-align: center;
+				font-size: 15px;
 				color: #40525d;
+			}
+			#welcome p:empty {
+				display: none;
+			}
+			#logo {
+				flex: none;
 			}
 			#welcome.open {
 				opacity: 0;
@@ -349,15 +395,18 @@
 		<aside id="hud" aria-label="Airport and aircraft">
 			<section id="airport-page" class="page">
 				<header>
-					<h1>Tiny LIS<small>Lisbon airport · LPPT · <span id="clock"></span> local</small></h1>
+					<img id="logo" src="/logo.svg" alt="" width="30" height="30" />
+					<h1>Live LPPT<small>Humberto Delgado Airport</small></h1>
 					<button id="collapse" class="icon" type="button" aria-label="Collapse panel" aria-expanded="true">
 						<svg viewBox="0 0 16 16"><path d="M4 10l4-4 4 4" /></svg>
 					</button>
 				</header>
 				<div class="body">
-					<p id="intro">A small live model of Lisbon airport. The aircraft, the weather and the daylight are real. Click a plane to see where it is going.</p>
+					<p id="intro">A small live model of Humberto Delgado Airport in Lisbon. The aircraft, the weather and the daylight are real. Click a plane to see where it is going.</p>
 					<input id="search" type="search" placeholder="Flight, callsign or registration" aria-label="Find a flight by callsign or registration" autocomplete="off" spellcheck="false" />
 					<dl class="facts">
+						<dt>Local time</dt>
+						<dd id="clock">–</dd>
 						<dt>Runway in use</dt>
 						<dd id="runway">–</dd>
 						<dt>Wind</dt>
@@ -434,7 +483,10 @@
 		</aside>
 
 		<div id="notice" role="status" hidden></div>
-		<div id="welcome" role="status"><p>Bem-vindo to Tiny LIS</p></div>
+		<div id="welcome" role="status" aria-label="Loading the map">
+			<img src="/logo.svg" alt="" width="132" height="132" fetchpriority="high" />
+			<p></p>
+		</div>
 		<script type="module" src="/app.js"></script>
 	</body>
 </html>

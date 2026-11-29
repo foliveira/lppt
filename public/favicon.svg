@@ -1,1 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#cfe1e3"/><g transform="rotate(23 16 16)"><path d="M16 4c1.3 0 2 1.6 2 3.4v5.2l9 5.6v2.4l-9-2.6v5.6l2.6 2v1.6L16 26l-4.600 1.2v-1.6l2.6-2V18l-9 2.600v-2.400l9-5.600V7.400C14 5.600 14.700 4 16 4z" fill="#fbfbf8" stroke="#22303a" stroke-width="1.2" stroke-linejoin="round"/><path d="M14 21.500h4v2.100l-2 .9-2-.9z" fill="#d7262e"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Live LPPT">
+	<!-- A simplified drawing after Lisbon's coat of arms: a ship on the sea with a raven at each end, on a gold shield. -->
+	<defs>
+		<clipPath id="shield">
+			<path d="M8 5h48v30c0 14-10.500 22.500-24 26.500C18.500 57.500 8 49 8 35z" />
+		</clipPath>
+		<g id="raven" fill="#1c2329">
+			<ellipse cx="-0.600" cy="-3.300" rx="3.500" ry="2.200" transform="rotate(-22 -0.600 -3.300)" />
+			<circle cx="2.300" cy="-5.800" r="1.600" />
+			<path d="M3.400-6.700 6.300-5.700 3.400-4.900zM-2.600-3.800-6.200-1.900-5.500-0.300-2.400-1.500z" />
+			<path d="M-0.300-1.400V0M1-1.600V0" stroke="#1c2329" stroke-width="0.600" fill="none" />
+		</g>
+	</defs>
+	<path d="M8 5h48v30c0 14-10.500 22.500-24 26.500C18.500 57.500 8 49 8 35z" fill="#f2c230" />
+	<g clip-path="url(#shield)">
+		<!-- The sea: green and white bands. -->
+		<path d="M0 43q4-3 8 0t8 0 8 0 8 0 8 0 8 0 8 0 8 0v25H0z" fill="#2f8f5b" />
+		<path d="M0 47.500q4-3 8 0t8 0 8 0 8 0 8 0 8 0 8 0 8 0v4q-4 3-8 0t-8 0-8 0-8 0-8 0-8 0-8 0-8 0z" fill="#f7f7f2" />
+		<path d="M0 56.500q4-3 8 0t8 0 8 0 8 0 8 0 8 0 8 0 8 0v4q-4 3-8 0t-8 0-8 0-8 0-8 0-8 0-8 0-8 0z" fill="#f7f7f2" />
+	</g>
+	<!-- The ship: mast, pennant, sail and hull. -->
+	<path d="M31.200 9h1.600v27h-1.600z" fill="#1c2329" />
+	<path d="M32.800 9.200l6.200 1.900-6.200 1.900z" fill="#c8452f" />
+	<path d="M23.500 16.500q8.500-2.600 17 0-2.200 7 0 14-8.500 2.600-17 0 2.200-7 0-14z" fill="#fbfbf8" stroke="#1c2329" stroke-width="1.300" stroke-linejoin="round" />
+	<path d="M12.500 33.500c2 2.500 5 3.500 8 3.500h23c3 0 6-1 8-3.500l-3.500 9.500q-16 5.500-32 0z" fill="#1c2329" />
+	<!-- The two ravens, facing each other from the bow and the stern. -->
+	<use href="#raven" transform="translate(15.500 33.600)" />
+	<use href="#raven" transform="translate(48.500 33.600) scale(-1 1)" />
+	<path d="M8 5h48v30c0 14-10.500 22.500-24 26.500C18.500 57.500 8 49 8 35z" fill="none" stroke="#22303a" stroke-width="2.200" stroke-linejoin="round" />
+</svg>

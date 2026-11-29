@@ -11,6 +11,40 @@ export class Hub {
 	flights = new Map()
 	timer = null
 
+	// Whether anyone wants aircraft right now, when that began, and when a snapshot was last pushed in.
+	demand = false
+	demandSince = 0
+	pollersUntil = 0
+	pushedAt = 0
+
+	// `onDemand(wanted)` is called when the first watcher arrives and when the last one leaves.
+	// `feederPresent()` says whether something is connected that pushes snapshots in (see push below).
+	constructor({ onDemand = () => {}, feederPresent = () => false } = {}) {
+		this.onDemand = onDemand
+		this.feederPresent = feederPresent
+	}
+
+	#checkDemand() {
+		const wanted = this.subscribers.size > 0 || Date.now() < this.pollersUntil
+		if (wanted === this.demand) return
+		this.demand = wanted
+		this.demandSince = Date.now()
+		this.onDemand(wanted)
+	}
+
+	// A snapshot fetched somewhere else and handed in (the feeder, through the Worker). It goes out to every
+	// subscriber at once, and while such snapshots keep coming the Hub does not ask the aircraft feeds itself.
+	push(value) {
+		this.aircraft.value = value
+		this.aircraft.at = this.pushedAt = Date.now()
+		this.#broadcast('aircraft', value)
+	}
+
+	// True while pushed snapshots are arriving, or a feeder is connected and has only just been asked to start.
+	#fed() {
+		return Date.now() - this.pushedAt < 8000 || (this.feederPresent() && Date.now() - this.demandSince < 8000)
+	}
+
 	// `send(event, value)` is called with 'aircraft' every two seconds and with 'weather' when it is refreshed.
 	// Returns the function that ends the subscription.
 	subscribe(send) {
@@ -18,8 +52,12 @@ export class Hub {
 		// A newcomer gets what is already known at once, instead of waiting for the next round.
 		if (this.weather.value) send('weather', this.weather.value)
 		if (this.aircraft.value && Date.now() - this.aircraft.at < 5000) send('aircraft', this.aircraft.value)
+		this.#checkDemand()
 		if (!this.timer) this.#round()
-		return () => this.subscribers.delete(send)
+		return () => {
+			this.subscribers.delete(send)
+			this.#checkDemand()
+		}
 	}
 
 	#broadcast(event, value) {
@@ -30,10 +68,16 @@ export class Hub {
 				this.subscribers.delete(send) // its connection has gone
 			}
 		}
+		this.#checkDemand()
 	}
 
 	// One round: refresh, hand out, and book the next round two seconds after this one began.
 	async #round() {
+		// This round was booked while somebody was watching; if they have all left since, there is nobody to ask for.
+		if (!this.subscribers.size) {
+			this.timer = null
+			return
+		}
 		const began = Date.now()
 		this.timer = true
 		if (!this.weather.pending && Date.now() - this.weather.at >= TTL.weather * 1000) {
@@ -43,10 +87,12 @@ export class Hub {
 				() => {},
 			)
 		}
-		try {
-			this.#broadcast('aircraft', await this.#refresh(this.aircraft, loadAircraft))
-		} catch (err) {
-			this.#broadcast('aircraft', this.aircraft.value ? { ...this.aircraft.value, stale: true } : { error: err.message })
+		if (!this.#fed()) {
+			try {
+				this.#broadcast('aircraft', await this.#refresh(this.aircraft, loadAircraft))
+			} catch (err) {
+				this.#broadcast('aircraft', this.aircraft.value ? { ...this.aircraft.value, stale: true } : { error: err.message })
+			}
 		}
 		if (!this.subscribers.size) {
 			this.timer = null
@@ -81,14 +127,24 @@ export class Hub {
 		}
 	}
 	aircraftNow() {
+		// A browser polling this instead of holding a stream counts as a watcher for the next ten seconds.
+		this.pollersUntil = Date.now() + 10000
+		this.#checkDemand()
+		setTimeout(() => this.#checkDemand(), 10500)
+		if (this.#fed() && this.aircraft.value) return this.aircraft.value
 		return this.#current(this.aircraft, TTL.aircraft, loadAircraft)
 	}
 	weatherNow() {
 		return this.#current(this.weather, TTL.weather, loadWeather)
 	}
 
-	// Route and airframe for one aircraft, asked for once and kept for six hours.
+	// Route and airframe for one aircraft, asked for once and kept for six hours. Only aircraft in the current
+	// snapshot, under the callsign they are flying, are looked up: the map never asks about any other, and without
+	// this anyone could make the site send adsbdb a request for every address they can think of. Returns null for
+	// the rest, and throws when the lookup itself fails.
 	async flight(hex, callsign) {
+		const seen = this.aircraft.value?.ac?.find((a) => a.hex === hex)
+		if (!seen || (seen.flight || '') !== callsign) return null
 		const key = `${hex}:${callsign}`
 		const hit = this.flights.get(key)
 		if (hit && (hit.pending || Date.now() - hit.at < TTL.flight * 1000)) return hit.pending || hit.value
@@ -98,9 +154,11 @@ export class Hub {
 				this.flights.set(key, { value, at: Date.now() })
 				return value
 			},
-			() => {
-				this.flights.delete(key) // a network failure is not kept
-				return { aircraft: null, route: null }
+			(err) => {
+				// A failure is not kept, and is passed on as one: answered as "nothing known", it would sit in the caches
+				// in front of the Hub for hours.
+				this.flights.delete(key)
+				throw err
 			},
 		)
 		this.flights.set(key, { pending })

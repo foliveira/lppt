@@ -1,19 +1,21 @@
 {
-  "name": "tiny-lis",
+  "name": "live-lppt",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A small live model of Lisbon Humberto Delgado Airport (LIS / LPPT)",
+  "description": "Live LPPT: a small live model of Humberto Delgado Airport in Lisbon",
   "scripts": {
     "start": "node server.mjs",
     "map": "node scripts/fetch-osm.mjs && node scripts/fetch-dem.mjs && node scripts/build-map.mjs",
     "dev:worker": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "test": "node --test tests/*.test.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "license": "EUPL-1.2",
+  "homepage": "https://lppt.live",
   "repository": {
     "type": "git",
     "url": "git+ssh://git@github.com/foliveira/lppt.git"

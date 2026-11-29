@@ -1,4 +1,4 @@
-// Tiny LIS server for local use: serves public/ and proxies the live data, so the browser only ever talks to this
+// Live LPPT server for local use: serves public/ and proxies the live data, so the browser only ever talks to this
 // origin and the upstream services see one polite, cached client. No dependencies. Run: node server.mjs
 // The deployed site runs src/worker.mjs on Cloudflare instead; both share src/upstream.mjs.
 import { createServer } from 'node:http'
@@ -30,7 +30,13 @@ function send(req, res, status, body, type, cache = 'no-store') {
 const sendJson = (req, res, status, value, cache) => send(req, res, status, Buffer.from(JSON.stringify(value)), 'application/json', cache)
 
 async function serveFile(req, res, pathname) {
-	const rel = normalize(decodeURIComponent(pathname)).replace(/^([/\\])+/, '')
+	let decoded
+	try {
+		decoded = decodeURIComponent(pathname)
+	} catch {
+		return send(req, res, 400, Buffer.from('Bad request'), 'text/plain') // a malformed %-escape
+	}
+	const rel = normalize(decoded).replace(/^([/\\])+/, '')
 	const file = join(PUBLIC, rel === '' || rel === '.' ? 'index.html' : rel)
 	if (file !== PUBLIC && !file.startsWith(PUBLIC + sep)) return send(req, res, 403, Buffer.from('Forbidden'), 'text/plain')
 	// _headers is configuration for Cloudflare's static assets, not a page.
@@ -53,6 +59,8 @@ async function serveFile(req, res, pathname) {
 }
 
 createServer(async (req, res) => {
+	// A request target that is not an address at all (such as "//") is the client's mistake, not an upstream failure.
+	if (!URL.canParse(req.url, 'http://localhost')) return send(req, res, 400, Buffer.from('Bad request'), 'text/plain')
 	try {
 		const url = new URL(req.url, 'http://localhost')
 		if (req.method !== 'GET' && req.method !== 'HEAD') return send(req, res, 405, Buffer.from('Method not allowed'), 'text/plain')
@@ -68,7 +76,9 @@ createServer(async (req, res) => {
 		if (url.pathname === '/api/flight') {
 			const query = flightQuery(url.searchParams)
 			if (!query) return sendJson(req, res, 400, { error: 'bad hex or callsign' })
-			return sendJson(req, res, 200, await hub.flight(query.hex, query.callsign), 'public, max-age=600')
+			const found = await hub.flight(query.hex, query.callsign)
+			if (!found) return sendJson(req, res, 404, { error: 'not an aircraft in view' })
+			return sendJson(req, res, 200, found, 'public, max-age=600')
 		}
 		if (url.pathname.startsWith('/api/')) return sendJson(req, res, 404, { error: 'unknown endpoint' })
 		await serveFile(req, res, url.pathname)
@@ -77,4 +87,4 @@ createServer(async (req, res) => {
 		if (!res.headersSent) sendJson(req, res, 502, { error: err.message })
 		else res.end()
 	}
-}).listen(PORT, () => console.log(`Tiny LIS on http://localhost:${PORT}`))
+}).listen(PORT, () => console.log(`Live LPPT on http://localhost:${PORT}`))

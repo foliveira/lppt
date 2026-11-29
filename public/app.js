@@ -1,4 +1,4 @@
-// Tiny LIS: a live, illustrated Lisbon airport.
+// Live LPPT: a live, illustrated Lisbon airport.
 //
 // Four layers, bottom to top (see index.html): #base is the map; #night is a multiply tint that follows the sun;
 // #over holds what the night must not dim (lights, labels); #live is redrawn every frame with the aircraft and takes
@@ -735,6 +735,7 @@ let selected = null
 let hovered = null
 let following = false
 let feedOk = true
+let feedNote = ''
 const project = (lat, lon) => [(lon - map.origin.lon) * map.metres.lon, -(lat - map.origin.lat) * map.metres.lat]
 const turn = (from, to) => ((to - from + 540) % 360) - 180 // the short way round, in degrees
 
@@ -742,6 +743,7 @@ function applyAircraft(data) {
 	try {
 		if (!data || !Array.isArray(data.ac)) throw new Error('no aircraft')
 		feedOk = !data.stale
+		feedNote = 'The aircraft feed is not answering this server. Positions shown are old.'
 		if (data.source) $('p-source').textContent = data.source
 		const offset = data.now - Date.now()
 		clockOffset = clockOffset === null ? offset : clockOffset * 0.8 + offset * 0.2
@@ -777,10 +779,11 @@ function applyAircraft(data) {
 		updateLists()
 	} catch {
 		feedOk = false
+		feedNote = 'The live aircraft feed is not answering. Retrying.'
 	}
 	const notice = $('notice')
 	notice.hidden = feedOk
-	if (!feedOk) notice.textContent = 'The live aircraft feed is not answering. Retrying.'
+	if (!feedOk) notice.textContent = feedNote
 }
 
 // Where each aircraft is drawn: between the two reports either side of the display time, or carried forward on its
@@ -1538,4 +1541,4 @@ start().catch((err) => {
 })
 
 // A handle for poking at the model from the console.
-window.tiny = { cam, planes, select: showPlane, toScreen, toWorld, get map() { return map } }
+window.lppt = { cam, planes, select: showPlane, toScreen, toWorld, get map() { return map } }

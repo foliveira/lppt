@@ -4,6 +4,12 @@
 	"name": "lppt",
 	"main": "src/worker.mjs",
 	"compatibility_date": "2026-11-01",
+	// The site's address. `custom_domain` makes Cloudflare create the DNS record and certificate itself; the lppt.live
+	// zone has to be in the same Cloudflare account. With a route set, the *.workers.dev address and the per-version
+	// preview addresses are switched off, so the site and the feeder's way in exist at this one address only.
+	"routes": [{ "pattern": "lppt.live", "custom_domain": true }],
+	"workers_dev": false,
+	"preview_urls": false,
 	// public/ is uploaded as static assets and served without running the Worker. Anything that is not a file there
 	// (the /api/ routes) goes to src/worker.mjs.
 	"assets": {
@@ -16,5 +22,7 @@
 		"bindings": [{ "name": "HUB", "class_name": "FeedHub" }]
 	},
 	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["FeedHub"] }],
+	// The open aircraft feeds do not serve Cloudflare Workers well, so the aircraft are pushed in by the feeder (see
+	// the README). It is let in by a secret, which is not kept in this file: npx wrangler secret put FEED_TOKEN
 	"observability": { "enabled": true }
 }

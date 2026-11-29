@@ -12,7 +12,7 @@ for (const [x, y] of list) {
 		decodePng(await readFile(file(x, y)))
 		continue
 	} catch {}
-	const res = await fetch(url(x, y), { headers: { 'user-agent': 'tiny-airport-map-builder/1.0' } })
+	const res = await fetch(url(x, y), { headers: { 'user-agent': 'airport-map-builder/1.0' } })
 	if (!res.ok) throw new Error(`${url(x, y)}: ${res.status}`)
 	const buf = Buffer.from(await res.arrayBuffer())
 	decodePng(buf)
