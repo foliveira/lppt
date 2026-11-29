@@ -9,6 +9,10 @@ const UA = 'airport-map/0.1'
 // How long each answer may be reused, in seconds.
 export const TTL = { aircraft: 2, weather: 300, flight: 6 * 3600 }
 
+// A callsign as transponders send it. They pad it to eight characters with '@', which stands for a blank, so an
+// aircraft that sends none arrives as '@@@@@@@@'. Both are read as spaces and trimmed away.
+export const callsign = (value) => (typeof value === 'string' ? value.replace(/@/g, ' ').trim() : '')
+
 async function getJson(url, ms = 8000) {
 	const res = await fetch(url, { headers: { 'user-agent': UA, accept: 'application/json' }, signal: AbortSignal.timeout(ms) })
 	if (!res.ok) throw Object.assign(new Error(`${new URL(url).host} answered ${res.status}`), { status: res.status, retryAfter: +res.headers.get('retry-after') || 0 })
@@ -58,7 +62,7 @@ export async function loadAircraft() {
 		const ground = a.alt_baro === 'ground'
 		ac.push({
 			hex: a.hex,
-			flight: (a.flight || '').trim(),
+			flight: callsign(a.flight),
 			reg: a.r || '',
 			type: a.t || '',
 			desc: a.desc || '',
@@ -109,7 +113,7 @@ export function cleanSnapshot(data) {
 		if (!a || typeof a !== 'object' || typeof a.hex !== 'string' || !/^~?[0-9a-f]{6}$/.test(a.hex) || number(a.lat) === null || number(a.lon) === null) continue
 		ac.push({
 			hex: a.hex,
-			flight: text(a.flight, 8),
+			flight: callsign(text(a.flight, 8)),
 			reg: text(a.reg, 12),
 			type: text(a.type, 4),
 			desc: text(a.desc, 60),

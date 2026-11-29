@@ -976,7 +976,8 @@ function updateRunwayInUse() {
 // ---------------------------------------------------------------- drawing aircraft
 
 const screenPos = new Map()
-const name = (p) => p.callsign || p.reg || p.hex.toUpperCase()
+// An aircraft that sends no callsign is shown as such; its registration is in the panel.
+const name = (p) => p.callsign || 'No Callsign'
 
 // Pixels per metre for an aircraft. In the air it grows a little with height, as if nearer the eye; `inAir` false
 // gives the size of its shadow on the ground.
@@ -1212,7 +1213,7 @@ function updateLists() {
 	const order = { arriving: 0, departing: 1, runway: 2, taxi: 3, air: 4, parked: 5 }
 	const rows = all
 		.map((p) => ({ p, s: status(p) }))
-		.filter(({ p }) => !query || name(p).includes(query) || (p.reg || '').replace('-', '').includes(query.replace('-', '')) || p.type.includes(query))
+		.filter(({ p }) => !query || (p.callsign || '').includes(query) || (p.reg || '').replace('-', '').includes(query.replace('-', '')) || p.type.includes(query) || p.hex.toUpperCase().includes(query))
 		.sort((a, b) => order[a.s.phase] - order[b.s.phase] || name(a.p).localeCompare(name(b.p)))
 	$('flights-count').textContent = rows.length ? String(rows.length) : ''
 	$('flights-empty').hidden = rows.length > 0

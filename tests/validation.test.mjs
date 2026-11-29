@@ -2,7 +2,7 @@
 // parameters of /api/flight, which end up in an adsbdb URL).
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cleanSnapshot, flightQuery } from '../src/upstream.mjs'
+import { cleanSnapshot, flightQuery, callsign } from '../src/upstream.mjs'
 import { snapshot } from './helpers.mjs'
 
 const AIRCRAFT_FIELDS = ['hex', 'flight', 'reg', 'type', 'desc', 'cat', 'lat', 'lon', 'ground', 'alt', 'gs', 'track', 'heading', 'vs', 'squawk', 'seen']
@@ -150,5 +150,23 @@ describe('flightQuery', () => {
 			const accepted = query(new URLSearchParams({ hex: '4ca123', callsign }))
 			if (accepted) assert.match(accepted.callsign, /^[A-Z0-9]{0,8}$/)
 		}
+	})
+})
+
+describe('callsign', () => {
+	test("reads '@' as a blank", () => {
+		assert.equal(callsign('@@@@@@@@'), '')
+		assert.equal(callsign('TAP123@@'), 'TAP123')
+		assert.equal(callsign('  RYR7NG '), 'RYR7NG')
+		assert.equal(callsign(undefined), '')
+		assert.equal(callsign(42), '')
+	})
+
+	test('a pushed aircraft with no callsign has an empty one', () => {
+		const snapshot = cleanSnapshot({ now: 1, ac: [{ hex: '4ca123', lat: 38.77, lon: -9.13, flight: '@@@@@@@@' }, { hex: '4ca124', lat: 38.77, lon: -9.13, flight: 'EZY12@@' }] })
+		assert.deepEqual(
+			snapshot.ac.map((a) => a.flight),
+			['', 'EZY12'],
+		)
 	})
 })

@@ -21,6 +21,15 @@ const feeds = ({ fi = () => answer(readsb()), lol = () => answer(readsb()) } = {
 	(url) => (hostOf(url) === FI ? fi(url) : hostOf(url) === LOL ? lol(url) : Promise.reject(new TypeError(`unexpected ${url}`)))
 
 describe('loadAircraft', () => {
+	test("reads a callsign of '@' as none", async (t) => {
+		const { loadAircraft } = await fresh()
+		clock(t)
+		stubFetch(t, () => answer({ now: 1, ac: [{ hex: '4ca123', lat: 38.77, lon: -9.13, flight: '@@@@@@@@', r: 'CS-TJE' }] }))
+		const { ac } = await loadAircraft()
+		assert.equal(ac[0].flight, '')
+		assert.equal(ac[0].reg, 'CS-TJE')
+	})
+
 	test('maps a readsb answer to the trimmed shape', async (t) => {
 		const { loadAircraft, cleanSnapshot } = await fresh()
 		clock(t)
