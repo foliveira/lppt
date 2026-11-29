@@ -198,8 +198,8 @@ const pathIn = (map, key) => {
 }
 
 // `inside(x, y)` says whether a point is on the map: a building that is not wholly on it is left out, so that none
-// hangs over the edge of the slab. `models` are the landmarks, prepared by landmarks.js; each one is painted in its
-// own order, as one building among the others.
+// hangs over the edge of the slab. `models` are the landmarks' drawings, prepared by landmarks.js; each one is
+// painted in its own order, as one building among the others.
 export function prepareBuildings(map, inside, models = []) {
 	// Each building is one or more stacked blocks ("pieces") with a style.
 	const items = []
@@ -465,16 +465,28 @@ export function drawBuildings(c, entries, view, z) {
 	}
 }
 
-// A landmark's faces and lines, back to front. Each fill is also traced in its own colour, a hair wide, so that
-// the seams between neighbouring faces do not let the ground show through.
+// A landmark's fill as a canvas paint: a colour, or a blend between two points of the drawing ({ x0, y0, x1, y1,
+// stops }, in iso space), made into a gradient the first time it is used.
+function paintOf(c, fill) {
+	if (typeof fill === 'string') return fill
+	if (!fill.gradient) {
+		fill.gradient = c.createLinearGradient(fill.x0, fill.y0, fill.x1, fill.y1)
+		for (const [at, colour] of fill.stops) fill.gradient.addColorStop(at, colour)
+	}
+	return fill.gradient
+}
+
+// A landmark's shapes and lines, in the order it was drawn. Each fill is also traced in its own paint, a hair wide,
+// so that the seams between neighbouring shapes do not let the ground show through.
 function paintModels(c, ops, z) {
 	for (const op of ops) {
 		c.globalAlpha = op.alpha || 1
 		if (op.fill) {
-			c.fillStyle = op.fill
+			const paint = paintOf(c, op.fill)
+			c.fillStyle = paint
 			c.fill(op.path)
 			if (!op.alpha) {
-				c.strokeStyle = op.fill
+				c.strokeStyle = paint
 				c.lineWidth = 0.5 / z
 				c.stroke(op.path)
 			}
