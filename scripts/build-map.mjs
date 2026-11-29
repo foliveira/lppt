@@ -144,6 +144,9 @@ const out = {
 	hangars: [],
 	tower: null,
 	roads: [[], [], [], []], // motorway, main, street, service
+	// For the cars (public/cars.js): three numbers for each road of the first three classes, in the same order.
+	// 1 if it is one-way (the way its points run), its lanes, and its speed limit in km/h (0 if not mapped).
+	roadInfo: [[], [], []],
 	rail: [],
 	metro: [],
 	metroStations: [],
@@ -166,6 +169,14 @@ const out = {
 const GREEN = new Set(['grass', 'meadow', 'cemetery', 'recreation_ground', 'allotments', 'farmland', 'village_green', 'greenfield', 'park', 'garden', 'golf_course', 'grassland'])
 const WOOD = new Set(['wood', 'forest', 'scrub'])
 const ROAD = { motorway: 0, trunk: 0, motorway_link: 0, trunk_link: 0, primary: 1, secondary: 1, primary_link: 1, tertiary: 2, residential: 3, unclassified: 3, service: 3 }
+const carries = (t) => t.highway in ROAD && ROAD[t.highway] < 3 && !t.tunnel && t.area !== 'yes'
+// How many of the roads that carry cars use each node: two or more is a place where roads meet.
+const meetings = new Map()
+for (const el of els) {
+	if (el.type !== 'way' || !el.tags || !carries(el.tags)) continue
+	// A way that closes on itself (a roundabout) names its first node twice.
+	for (const id of new Set(el.nodes)) meetings.set(id, (meetings.get(id) || 0) + 1)
+}
 
 // A building's height in metres from its tags, or null. `height` may carry a unit ("12 m"), which parseFloat drops.
 function tagHeight(t) {
@@ -308,8 +319,28 @@ for (const el of els) {
 	if (t.highway) {
 		if (t.tunnel || t.area === 'yes' || !(t.highway in ROAD)) continue
 		if (t.highway === 'service' && (t.service === 'parking_aisle' || t.service === 'driveway')) continue
-		const pts = simplify(el.geometry.map(pt), 1)
-		if (pts.some((p) => inBox(p))) out.roads[ROAD[t.highway]].push(flat(pts))
+		const cls = ROAD[t.highway]
+		if (cls === 3) {
+			const pts = simplify(el.geometry.map(pt), 1)
+			if (pts.some((p) => inBox(p))) out.roads[cls].push(flat(pts))
+			continue
+		}
+		// The roads that carry cars are cut where they meet each other, so that a car at the end of one finds the
+		// next. Motorways and roundabouts are one-way unless mapped otherwise; `oneway=-1` runs against the points.
+		const back = t.oneway === '-1' || t.oneway === 'reverse'
+		const oneway = back || t.oneway === 'yes' || t.oneway === '1' || (t.oneway !== 'no' && (t.highway === 'motorway' || t.highway === 'motorway_link' || t.junction === 'roundabout'))
+		const lanes = Math.min(8, Math.max(0, parseInt(t.lanes) || 0))
+		const limit = Math.min(130, Math.max(0, parseInt(t.maxspeed) || 0))
+		let from = 0
+		for (let i = 1; i < el.nodes.length; i++) {
+			if (i < el.nodes.length - 1 && meetings.get(el.nodes[i]) < 2) continue
+			let pts = simplify(el.geometry.slice(from, i + 1).map(pt), 1)
+			from = i
+			if (!pts.some((p) => inBox(p))) continue
+			if (back) pts = pts.reverse()
+			out.roads[cls].push(flat(pts))
+			out.roadInfo[cls].push(oneway ? 1 : 0, lanes, limit)
+		}
 		continue
 	}
 	if (t.railway === 'rail' || t.railway === 'subway') {

@@ -25,10 +25,11 @@ const query = `
 );
 out geom;`
 
-const endpoints = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter']
+// Tried in turn. Each gets three minutes: a server that is busy may accept the request and then never answer.
+const endpoints = ['https://overpass-api.de/api/interpreter', 'https://overpass.openstreetmap.fr/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']
 for (const url of endpoints) {
   try {
-    const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(query), headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'airport-map-builder/1.0' } })
+    const res = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(query), headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'airport-map-builder/1.0' }, signal: AbortSignal.timeout(180000) })
     if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 200)}`)
     const text = await res.text()
     const json = JSON.parse(text)
