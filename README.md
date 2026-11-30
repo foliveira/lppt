@@ -6,7 +6,7 @@ A small live model of Humberto Delgado Airport in Lisbon (LPPT). You see real pl
 
 It runs at https://lppt.live.
 
-The idea comes from [TinySFO](https://tinysfo.com), which does the same for San Francisco. Live LPPT was built from scratch, with its own code and drawings.
+The idea comes from [TinySFO](https://tinysfo.com), but Live LPPT was built from scratch.
 
 ## What you see
 
@@ -182,28 +182,44 @@ The routes follow the railways of the map. Where the map leaves a track out beca
 
 ## Good to know
 
-- Routes come from a public list made by volunteers. Sometimes it is wrong. If a route does not include Lisbon, the page hides it.
 - Plane positions come from volunteers with radio receivers. A plane on the ground can go quiet for half a minute.
-- The hills are drawn 1.6 times taller than they are, so you can see them.
-- adsb.fi allows its data for personal, non-commercial use.
-- The cars are made up. They show the usual traffic for the hour, not today's traffic.
-- The trains are estimated from the timetables. A late or cancelled train still shows on time.
-- Most trees in parks and woods are made up too. So are the cars in the car parks and the equipment on the terminal roofs.
+- Routes come from a public list made by volunteers. Sometimes it is wrong. If a route does not include Lisbon, the page hides it.
 - Do not use this for navigation.
 
-## Where the data comes from
+## Acknowledgements
 
-- Map: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, under the ODbL, downloaded through the Overpass API.
-- Plane positions: [adsb.fi](https://adsb.fi), and [adsb.lol](https://adsb.lol) (ODbL) as a backup.
-- Plane sizes: each aircraft type's published wingspan and length.
+The page has the same list, under "Acknowledgements" in the side panel.
+
+### Live data
+
+- Plane positions: [adsb.fi](https://adsb.fi). It allows its data for personal, non-commercial use. [adsb.lol](https://adsb.lol) (ODbL) is the backup.
 - Routes and plane details: [adsbdb](https://www.adsbdb.com).
-- Weather: [aviationweather.gov](https://aviationweather.gov).
-- Day and night: the sun's position, worked out in the browser with the low-precision formulas of the Astronomical Almanac.
+- Weather and METAR: [aviationweather.gov](https://aviationweather.gov), from the Aviation Weather Center of NOAA in the United States.
+- Day and night: the page works out where the sun is. It uses the short formulas of the Astronomical Almanac.
+
+### The map
+
+- Map: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, under the ODbL. The script downloads it through the Overpass API. The buildings, the roads with their lanes and speed limits, the railways, the stations, the airfield and the mapped trees all come from it.
 - Ground heights: Mapzen Terrain Tiles on AWS ([full credits](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)). For this area: Europe terrain data produced using Copernicus data and information funded by the European Union (EU-DEM layers); SRTM and GMTED2010 terrain data courtesy of the U.S. Geological Survey; global ETOPO1 terrain data from the U.S. National Oceanic and Atmospheric Administration.
+- Plane sizes: the real wingspan and length of each type of plane.
+
+### Estimated or made up
+
+- The trains are estimated from the usual timetables of CP and Fertagus. Nobody tracks them, so a late or cancelled train still shows on time.
+- The cars on the roads are made up. How many there are and how fast they go follow the usual traffic in Lisbon for the hour, not today's traffic.
+- Most trees in parks and woods are made up. So are the cars in the car parks and the equipment on the terminal roofs.
+- If OpenStreetMap has no height for a building, the height is a guess from the kind of building and its size.
+- The landmarks, the airport buildings and the stations are drawings made for this site. They stand where the real buildings stand, but the details are not exact.
+- The planes have a few simple shapes. Their colours are a simple version of their airline's colours.
+- The hills are drawn 1.6 times taller than they are, so you can see them.
 - The logo is a simple drawing after the coat of arms of Lisbon: a ship with two ravens.
+
+### Inspiration
+
+The idea comes from [TinySFO](https://tinysfo.com), which does the same for San Francisco. Live LPPT was built from scratch, with its own code and drawings.
 
 ## Licence
 
-Live LPPT is made by [Fabio Oliveira](https://github.com/foliveira). The code is under the [European Union Public Licence 1.2](LICENSE) (EUPL-1.2).
+Live LPPT is made by [Fabio Oliveira](https://github.com/foliveira). The code is on [GitHub](https://github.com/foliveira/lppt). It is under the [European Union Public Licence 1.2](LICENSE) (EUPL-1.2).
 
 The map file `public/data/airport.json` is made from OpenStreetMap data, so it stays under the ODbL.
