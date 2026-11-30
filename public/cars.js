@@ -91,7 +91,19 @@ export function carsFor(net, level, max = Infinity) {
 	return Math.min(max, Math.round(n))
 }
 
-const BODIES = ['#f4f4f1', '#f4f4f1', '#d9dcde', '#b9bfc4', '#8d959c', '#4c545c', '#2f353b', '#34506e', '#8e3b34', '#c9c2ad']
+// Car paint: white, silver, grey and black still make up about half, the rest in colour.
+const BODIES = [
+	'#f4f4f1', '#f4f4f1', '#d9dcde', '#b9bfc4', '#8d959c', '#4c545c', '#2f353b', '#1e2226',
+	'#34506e', '#24477e', '#3f7cc0', '#6fa3c7', '#2d6a6a',
+	'#8e3b34', '#b8262b', '#d8432f', '#6e2233',
+	'#2f5a3a', '#6f8a3c', '#9bb6a0',
+	'#c9c2ad', '#a98b62', '#6b4a35', '#e0a23b', '#e07a2c', '#5c3f73',
+]
+// Taxis in Portugal are black with a green roof, the only colours allowed since 2018; some of the older cream ones
+// are still about.
+const TAXI = { body: '#1d2125', roof: '#2e8c4f' }
+const OLD_TAXI = { body: '#e4d9b6', roof: '#e4d9b6' }
+const TAXI_SHARE = 0.04
 
 // The cars themselves. `random` can be replaced to make a run repeatable.
 export function createTraffic(net, { random = Math.random, max = 4500 } = {}) {
@@ -128,10 +140,16 @@ export function createTraffic(net, { random = Math.random, max = 4500 } = {}) {
 			const s = random() * way.len
 			if (cars.some((c) => c.way === way && c.dir === dir && c.lane === lane && Math.abs(c.s - s) < 12)) continue
 			const kind = random()
-			// Mostly cars; a few lorries on the motorways and yellow buses in town.
+			// Mostly cars; a few lorries on the motorways and yellow buses in town, and taxis everywhere.
 			const lorry = way.k === 0 && kind < 0.08
 			const bus = way.k > 0 && kind < 0.05
-			cars.push({ way, dir, lane, s, fade, shown: 0, dying: false, len: lorry ? 11 : bus ? 12 : 4.2 + random() * 0.6, wid: lorry || bus ? 2.5 : 1.85, colour: bus ? '#f2c230' : lorry ? '#e9e9e4' : BODIES[Math.floor(random() * BODIES.length)] })
+			if (lorry || bus) {
+				cars.push({ way, dir, lane, s, fade, shown: 0, dying: false, kind: lorry ? 'lorry' : 'bus', len: lorry ? 11 : 12, wid: 2.5, colour: bus ? '#f2c230' : '#e9e9e4' })
+				return
+			}
+			const taxi = random() < TAXI_SHARE ? (random() < 0.15 ? OLD_TAXI : TAXI) : null
+			const colour = taxi ? taxi.body : BODIES[Math.floor(random() * BODIES.length)]
+			cars.push({ way, dir, lane, s, fade, shown: 0, dying: false, kind: taxi ? 'taxi' : 'car', len: 4.2 + random() * 0.6, wid: 1.85, colour, roof: taxi ? taxi.roof : colour })
 			return
 		}
 	}
