@@ -13,6 +13,7 @@ The idea comes from [TinySFO](https://tinysfo.com), but Live LPPT was built from
 - The airport and the city around it, drawn at an angle, with hills and buildings that have height.
 - Live planes, drawn to scale in their airline's colours.
 - Click a plane to see its flight, route, type and speed. You can follow it or search for it.
+- The airport's own vehicles that carry a transponder: apron buses, the yellow operations cars and baggage tractors. The feed sends them with the planes (callsign FM and a number, registration and type `GND`), but they are not in the list of planes. They are drawn on the apron where the feed puts them. The feed does not say what kind of vehicle each one is, so the page picks one from its address.
 - The current wind, weather and the runway in use.
 - Cars on the main roads. They are not real cars. There are more of them, and they go slower, at the hours when Lisbon's roads are busy.
 - At night the map gets dark and the runway and taxiway lights come on.
@@ -80,6 +81,7 @@ Everything the browser needs is in `public/`. It draws on canvases and loads not
 | `trees.js` | Where the trees stand and how they are drawn |
 | `planes.js` | Plane shapes, sizes and airline colours |
 | `cars.js` | The made-up cars: how many there are, where they drive and what hides them |
+| `vehicles.js` | Tells the airport's vehicles in the feed from the planes, and which kind each is drawn as |
 | `trains.js` | The trains: the railways as a network, the lines and their usual timetables, and where each train is at a given time |
 | `stations.js` | The models of the railway and Metro stations |
 | `sky.js` | Where the sun is, for day and night |
