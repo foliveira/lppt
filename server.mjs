@@ -3,6 +3,7 @@
 // The deployed site runs src/worker.mjs on Cloudflare instead; both share src/upstream.mjs.
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,10 +21,25 @@ try {
 } catch {}
 // The cars follow the real traffic only where the key of an application on the HERE platform is set (see docs/cars.md).
 const { ML_KEY, ML_SECRET, HERE_KEY } = process.env
+// HERE charges by the request, so when it was last asked, and what it said, is kept in .cache/traffic.json: starting
+// the server again does not ask HERE again before its fifteen minutes are over.
+const TRAFFIC_FILE = join(fileURLToPath(new URL('.', import.meta.url)), '.cache', 'traffic.json')
+let trafficKept = {}
 const hub = new Hub({
 	loadMetro: ML_KEY && ML_SECRET ? metroLoader({ key: ML_KEY, secret: ML_SECRET }) : null,
 	loadTraffic: HERE_KEY ? trafficLoader({ key: HERE_KEY }) : null,
+	keepTraffic: (state) => {
+		trafficKept = { ...trafficKept, ...state }
+		mkdirSync(join(TRAFFIC_FILE, '..'), { recursive: true })
+		writeFileSync(TRAFFIC_FILE, JSON.stringify(trafficKept))
+	},
 })
+if (HERE_KEY) {
+	try {
+		trafficKept = JSON.parse(readFileSync(TRAFFIC_FILE, 'utf8'))
+		hub.restoreTraffic(trafficKept)
+	} catch {}
+}
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webp': 'image/webp' }
 const zipped = new Map()

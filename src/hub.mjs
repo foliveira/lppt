@@ -13,7 +13,8 @@ export class Hub {
 	metro = { value: null, at: 0, pending: null }
 	metroNotBefore = 0
 	traffic = { value: null, at: 0, pending: null }
-	trafficNotBefore = 0
+	// When HERE was last asked, and how many times on that day (UTC). HERE charges by the request.
+	trafficAsks = { asked: 0, day: '', count: 0 }
 	flights = new Map()
 	timer = null
 
@@ -27,8 +28,9 @@ export class Hub {
 	// `feederPresent()` says whether something is connected that pushes snapshots in (see push below).
 	// `loadMetro()` asks the Metro for its waiting times (metroLoader in upstream.mjs); without it there is no Metro.
 	// `loadTraffic()` asks HERE for the road traffic (trafficLoader in upstream.mjs); without it the cars go by the
-	// clock alone. `keepTraffic(value, at)` is called with each new answer, for a host that can put it away and
-	// hand it back through restoreTraffic after a restart.
+	// clock alone. `keepTraffic(state)` is called before each request to HERE with { asked, day, count }, and again
+	// with the answer's { value, at } added when it comes, for a host that can put them away and hand them back
+	// through restoreTraffic after a restart. If it throws before a request, the request is not made.
 	constructor({ onDemand = () => {}, feederPresent = () => false, loadMetro = null, loadTraffic = null, keepTraffic = () => {} } = {}) {
 		this.onDemand = onDemand
 		this.feederPresent = feederPresent
@@ -37,10 +39,11 @@ export class Hub {
 		this.keepTraffic = keepTraffic
 	}
 
-	// The road traffic as it was last answered, and when. On Cloudflare the object that holds the Hub leaves memory
-	// soon after the last watcher does; without this, every visitor to an empty site would cost a request to HERE.
-	restoreTraffic(value, at) {
+	// What keepTraffic was last given. On Cloudflare the object that holds the Hub leaves memory soon after the last
+	// watcher does; without this, every visitor to an empty site would cost a request to HERE.
+	restoreTraffic({ value, at, asked, day, count } = {}) {
 		if (value && typeof at === 'number' && at > this.traffic.at) this.traffic = { value, at, pending: null }
+		if (typeof asked === 'number' && asked > this.trafficAsks.asked) this.trafficAsks = { asked, day: typeof day === 'string' ? day : '', count: +count || 0 }
 	}
 
 	#checkDemand() {
@@ -121,8 +124,8 @@ export class Hub {
 				},
 			)
 		}
-		if (this.loadTraffic && !this.traffic.pending && Date.now() - this.traffic.at >= TTL.traffic * 1000 && Date.now() >= this.trafficNotBefore) {
-			// Not awaited. HERE counts every request, so after a failure it is left alone for five minutes.
+		if (this.#trafficDue()) {
+			// Not awaited.
 			this.#refreshTraffic().then(
 				(value) => this.#broadcast('traffic', value),
 				() => {},
@@ -193,23 +196,37 @@ export class Hub {
 		return { ...this.metro.value, late: Date.now() - this.metro.at }
 	}
 
-	async #refreshTraffic() {
-		try {
-			const value = await this.#refresh(this.traffic, this.loadTraffic)
-			// Putting it away is the host's business, and its failure is not the traffic's.
+	// Whether HERE may be asked now. Nothing a visitor does can make this true more often: HERE is asked at most
+	// once in fifteen minutes, whether it answered or failed, and never more than TRAFFIC_A_DAY times in a day. The
+	// second rule should never come into play; it is there in case the first goes wrong.
+	#trafficDue() {
+		if (!this.loadTraffic || this.traffic.pending) return false
+		const { asked, day, count } = this.trafficAsks
+		if (Math.abs(Date.now() - asked) < TTL.traffic * 1000) return false
+		return day !== today() || count < TRAFFIC_A_DAY
+	}
+	#refreshTraffic() {
+		const asks = (this.trafficAsks = { asked: Date.now(), day: today(), count: (this.trafficAsks.day === today() ? this.trafficAsks.count : 0) + 1 })
+		this.traffic.pending = (async () => {
+			// The request is written down before it is made: one that cannot be counted is not made.
+			await this.keepTraffic({ ...asks })
+			const value = await this.loadTraffic()
+			this.traffic.value = value
+			this.traffic.at = Date.now()
+			// Putting the answer away is the host's business, and its failure is not the traffic's.
 			try {
-				await this.keepTraffic(value, this.traffic.at)
+				await this.keepTraffic({ ...asks, value, at: this.traffic.at })
 			} catch {}
 			return value
-		} catch (err) {
-			this.trafficNotBefore = Date.now() + 300000
-			throw err
-		}
+		})().finally(() => {
+			this.traffic.pending = null
+		})
+		return this.traffic.pending
 	}
 	// The road traffic, or null where there is no key for HERE, HERE is failing, or its last answer is too old.
 	async trafficNow() {
 		if (!this.loadTraffic) return null
-		if (!(this.traffic.value && Date.now() - this.traffic.at < TTL.traffic * 1000) && Date.now() >= this.trafficNotBefore && !this.traffic.pending) {
+		if (this.#trafficDue()) {
 			try {
 				await this.#refreshTraffic()
 			} catch {}
@@ -244,6 +261,9 @@ export class Hub {
 		return pending
 	}
 }
+
+const TRAFFIC_A_DAY = 100
+const today = () => new Date().toISOString().slice(0, 10)
 
 // One server-sent event, as the bytes of text that go on the wire.
 export const sse = (event, value) => `event: ${event}\ndata: ${JSON.stringify(value)}\n\n`
