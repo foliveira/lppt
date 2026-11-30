@@ -324,10 +324,13 @@ export const LINES = [
 ]
 
 const lisbon = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
-// The day in Lisbon (as a number that names it), the weekday, and the seconds since midnight there.
+// The day in Lisbon (as a number that names it), the weekday, and the seconds since midnight there, with their
+// fraction: the formatter gives whole seconds, and trains drawn from those would jump once a second. Lisbon's offset
+// from UTC is whole minutes, so the fraction is the same there as in `ms`.
 export function lisbonClock(ms) {
 	const p = Object.fromEntries(lisbon.formatToParts(new Date(ms)).map((x) => [x.type, x.value]))
-	return { day: +(p.year + p.month + p.day), weekend: p.weekday === 'Sat' || p.weekday === 'Sun', secs: +p.hour * 3600 + +p.minute * 60 + +p.second }
+	const frac = (((ms % 1000) + 1000) % 1000) / 1000
+	return { day: +(p.year + p.month + p.day), weekend: p.weekday === 'Sat' || p.weekday === 'Sun', secs: +p.hour * 3600 + +p.minute * 60 + +p.second + frac }
 }
 
 // Minutes between trains of a line at an hour of the day (0 to 24, past midnight counting on from 24).
@@ -542,7 +545,8 @@ export function planTrains(map) {
 }
 
 // The trains on the map at a moment (milliseconds, as Date.now()): for each, its line, its way, how far along it
-// the head of the train is, whether it is moving, and the station it stands at, if any. Trains from yesterday's
+// the head of the train is, whether it is moving, and the station it stands at, if any. `seed` is a number of the
+// train's own, the same all the way, for what should differ from train to train. Trains from yesterday's
 // timetable still running after midnight are included.
 export function trainsAt(plan, ms) {
 	const now = lisbonClock(ms)
@@ -557,7 +561,7 @@ export function trainsAt(plan, ms) {
 					const p = progress(way.plan, t - dep)
 					// The suburban trains run as two units coupled at the busy hours.
 					const double = !!kind.coupled && !now.weekend && headway(line, dep / 3600, false) === line.every[0]
-					out.push({ id: `${line.id}-${dir}-${now.day - back}-${Math.round(dep)}`, line, kind, way, dir, double, s: p.s, moving: p.moving, at: p.at, to: line.to[1 - dir], from: line.to[dir] })
+					out.push({ id: `${line.id}-${dir}-${now.day - back}-${Math.round(dep)}`, line, kind, way, dir, double, seed: Math.round(dep / 60), s: p.s, moving: p.moving, at: p.at, to: line.to[1 - dir], from: line.to[dir] })
 				}
 			}
 		})
@@ -568,7 +572,8 @@ export function trainsAt(plan, ms) {
 // The label a train is shown with: what kind of train it is and where it is going.
 export const trainName = (train) => (train.line.kind === 'freight' ? 'Freight train' : `${train.kind.name} → ${train.to}`)
 
-// Where each car of a train is: for each, its front and back on the map and its length, from the head backwards.
+// Where each car of a train is: for each, its front and back on the map, its length and its place in the train
+// (`n`, from 0 at the head), from the head backwards.
 // Cars that would be behind the start of the way (the train still coming in) are left out.
 export function carsOf(train, out = []) {
 	out.length = 0
@@ -579,13 +584,13 @@ export function carsOf(train, out = []) {
 	for (let i = 0; i < count; i++) parts.push({ len: kind.car, loco: false, cab: !kind.loco && (i === 0 || i === count - 1 || (kind.coupled && i === kind.cars - 1) || (kind.coupled && i === kind.cars)) })
 	let s = train.s
 	const gap = 0.8
-	for (const part of parts) {
+	for (const [n, part] of parts.entries()) {
 		const front = s
 		const back = s - part.len
 		s = back - gap
 		if (front <= 0) break
 		if (back >= train.way.track.len) continue
-		out.push({ ...part, front: Math.min(front, train.way.track.len), back: Math.max(0, back) })
+		out.push({ ...part, n, front: Math.min(front, train.way.track.len), back: Math.max(0, back) })
 	}
 	return out
 }
