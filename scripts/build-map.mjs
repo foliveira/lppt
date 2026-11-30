@@ -132,8 +132,12 @@ const out = {
 	bounds: Object.fromEntries(Object.entries(bounds).map(([k, v]) => [k, Math.round(v)])),
 	water: [],
 	green: [],
+	park: [], // parks and gardens: drawn as the other green, and planted with trees by public/trees.js
 	wood: [],
+	scrub: [],
 	pitch: [],
+	paths: [], // the footpaths in the parks, gardens and woods
+	trees: [], // for each mapped tree: x, y (whole metres) and its kind, as public/trees.js numbers them
 	airfield: [],
 	apron: [],
 	works: [],
@@ -166,8 +170,22 @@ const out = {
 	labels: [],
 }
 
-const GREEN = new Set(['grass', 'meadow', 'cemetery', 'recreation_ground', 'allotments', 'farmland', 'village_green', 'greenfield', 'park', 'garden', 'golf_course', 'grassland'])
-const WOOD = new Set(['wood', 'forest', 'scrub'])
+const GREEN = new Set(['grass', 'meadow', 'cemetery', 'recreation_ground', 'allotments', 'farmland', 'village_green', 'greenfield', 'golf_course', 'grassland'])
+const PARK = new Set(['park', 'garden'])
+const WOOD = new Set(['wood', 'forest'])
+// Ways people walk on that are not the pavement beside a street: of these, the ones in a park are kept.
+const WALK = new Set(['footway', 'path', 'pedestrian', 'steps'])
+const BESIDE_STREET = /sidewalk|crossing|traffic_island|link|access_aisle/
+const walks = []
+// A tree's kind from its tags: 0 broadleaved (and unknown), 1 pine, 2 cypress, 3 palm.
+function treeKind(t) {
+	const name = `${t.genus || ''} ${t.species || ''} ${t.taxon || ''}`
+	if (t.leaf_type === 'palm' || /Arecaceae|Phoenix|Washingtonia|Trachycarpus|Syagrus/i.test(name)) return 3
+	if (/Cupressus|Thuja|Juniperus/i.test(name)) return 2
+	if (t.leaf_type === 'needleleaved' || /Pinus|Cedrus|Araucaria|Casuarina/i.test(name)) return 1
+	return 0
+}
+const TREE_ROW_STEP = 9 // metres between the trees of a mapped row
 const ROAD = { motorway: 0, trunk: 0, motorway_link: 0, trunk_link: 0, primary: 1, secondary: 1, primary_link: 1, tertiary: 2, residential: 3, unclassified: 3, service: 3 }
 const carries = (t) => t.highway in ROAD && ROAD[t.highway] < 3 && !t.tunnel && t.area !== 'yes'
 // How many of the roads that carry cars use each node: two or more is a place where roads meet.
@@ -209,6 +227,7 @@ for (const el of els) {
 		} else if (aero === 'parking_position' && t.ref) out.stands.push({ x: r1(p[0]), y: r1(p[1]), ref: t.ref })
 		else if (aero === 'gate' && t.ref) out.gates.push({ x: r1(p[0]), y: r1(p[1]), ref: t.ref })
 		else if (aero === 'windsock') out.windsocks.push([r1(p[0]), r1(p[1])])
+		else if (t.natural === 'tree' && inBox(p)) out.trees.push(Math.round(p[0]), Math.round(p[1]), treeKind(t))
 		else if (t.railway === 'station' && inBox(p)) {
 			const station = { x: r1(p[0]), y: r1(p[1]), name: t.name }
 			if (t.station === 'subway') out.metroStations.push(station)
@@ -317,6 +336,7 @@ for (const el of els) {
 		continue
 	}
 	if (t.highway) {
+		if (WALK.has(t.highway) && !t.tunnel && t.area !== 'yes' && !BESIDE_STREET.test(t.footway || '')) walks.push(simplify(el.geometry.map(pt), 0.8))
 		if (t.tunnel || t.area === 'yes' || !(t.highway in ROAD)) continue
 		if (t.highway === 'service' && (t.service === 'parking_aisle' || t.service === 'driveway')) continue
 		const cls = ROAD[t.highway]
@@ -355,10 +375,57 @@ for (const el of els) {
 		continue
 	}
 	if (t.natural === 'coastline') continue
-	const kind = t.natural === 'water' ? 'water' : t.leisure === 'pitch' ? 'pitch' : WOOD.has(t.natural) || WOOD.has(t.landuse) ? 'wood' : GREEN.has(t.landuse) || GREEN.has(t.leisure) || GREEN.has(t.natural) ? 'green' : null
+	if (t.natural === 'tree_row') {
+		// A row of trees is mapped as a line: one tree at every so many metres along it.
+		const pts = el.geometry.map(pt)
+		let left = TREE_ROW_STEP / 2
+		for (let i = 1; i < pts.length; i++) {
+			const len = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+			for (; left < len; left += TREE_ROW_STEP) {
+				const p = [pts[i - 1][0] + ((pts[i][0] - pts[i - 1][0]) * left) / len, pts[i - 1][1] + ((pts[i][1] - pts[i - 1][1]) * left) / len]
+				if (inBox(p)) out.trees.push(Math.round(p[0]), Math.round(p[1]), treeKind(t))
+			}
+			left -= len
+		}
+		continue
+	}
+	const kind = t.natural === 'water' ? 'water' : t.leisure === 'pitch' ? 'pitch' : WOOD.has(t.natural) || WOOD.has(t.landuse) ? 'wood' : t.natural === 'scrub' ? 'scrub' : PARK.has(t.leisure) ? 'park' : GREEN.has(t.landuse) || GREEN.has(t.leisure) || GREEN.has(t.natural) ? 'green' : null
 	if (kind) {
 		const rings = polygonsOf(el, kind === 'pitch' ? 0.5 : 1.5)
-		if (rings && ringArea(rings) > (kind === 'green' ? 150 : 60) && rings[0].some((p) => inBox(p))) out[kind].push(rings.map(flat))
+		if (rings && ringArea(rings) > (kind === 'green' || kind === 'park' ? 150 : 60) && rings[0].some((p) => inBox(p))) out[kind].push(rings.map(flat))
+	}
+}
+
+// ---- the footpaths in the parks, gardens and woods: those whose middle lies in one ----
+{
+	const boxes = [...out.park, ...out.wood].map((rings) => {
+		const r = rings[0]
+		let x0 = Infinity
+		let y0 = Infinity
+		let x1 = -Infinity
+		let y1 = -Infinity
+		for (let i = 0; i < r.length; i += 2) {
+			x0 = Math.min(x0, r[i])
+			x1 = Math.max(x1, r[i])
+			y0 = Math.min(y0, r[i + 1])
+			y1 = Math.max(y1, r[i + 1])
+		}
+		return { r, x0, y0, x1, y1 }
+	})
+	const inRing = (r, x, y) => {
+		let hit = false
+		for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+			if (r[i + 1] > y !== r[j + 1] > y && x < ((r[j] - r[i]) * (y - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) hit = !hit
+		}
+		return hit
+	}
+	for (const pts of walks) {
+		if (pts.length < 2) continue
+		const a = pts[(pts.length - 1) >> 1]
+		const b = pts[pts.length >> 1]
+		const x = (a[0] + b[0]) / 2
+		const y = (a[1] + b[1]) / 2
+		if (boxes.some((g) => x > g.x0 && x < g.x1 && y > g.y0 && y < g.y1 && inRing(g.r, x, y))) out.paths.push(flat(pts))
 	}
 }
 

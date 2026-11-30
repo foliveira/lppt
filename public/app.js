@@ -15,6 +15,8 @@ import { modelFor, livery, drawModel, dimensions, PLANE_LIFT } from './planes.js
 import { M, LIFT, TERRAIN_LIFT, TILT, SHADOW, isoU, isoV, ground } from './iso.js'
 import { prepareBuildings, drawBuildings, lightBuildings, walls } from './buildings.js'
 import { placeLandmarks } from './landmarks.js'
+import { placeAirport } from './airport.js'
+import { plantTrees, prepareTrees, drawTrees, drawTreeDots, NEAR } from './trees.js'
 import { busyness, buildNetwork, createTraffic, locate, coveredBy, isHidden } from './cars.js'
 import { setTerrain, elevation, warp, unwarp, densify, groundPath, hillshade, UP, highest } from './terrain.js'
 
@@ -184,7 +186,7 @@ function isoBox(features) {
 	return box
 }
 
-function buildPaths(landmarks) {
+function buildPaths(landmarks, trees) {
 	const outline = islandOutline(map.bounds)
 	const island = new Path2D()
 	ringsPath(island, [outline])
@@ -197,6 +199,8 @@ function buildPaths(landmarks) {
 		return out
 	}
 	const L = map.lights
+	const buildings = prepareBuildings(map, onIsland, landmarks)
+	const planted = prepareTrees(trees)
 	return {
 		island,
 		slab: slabPaths(outline),
@@ -207,8 +211,12 @@ function buildPaths(landmarks) {
 		water: polys(map.water),
 		airfield: polys(map.airfield),
 		green: chunked(map.green, ringsPath),
+		// A map file from before the parks were told apart has them among the green, and no paths.
+		park: chunked(map.park || [], ringsPath),
 		wood: chunked(map.wood, ringsPath),
+		scrub: chunked(map.scrub || [], ringsPath),
 		pitch: chunked(map.pitch, ringsPath),
+		walks: chunked(map.paths || [], linePath),
 		apron: polys(map.apron),
 		works: polys(map.works),
 		roads: map.roads.map((r) => chunked(r, linePath)),
@@ -222,8 +230,25 @@ function buildPaths(landmarks) {
 		holds: lines(map.holds),
 		standLines: lines(map.standLines),
 		jetBridges: lines(map.jetBridges),
-		buildings: prepareBuildings(map, onIsland, landmarks),
+		buildings,
+		trees: planted,
+		shadows: together(buildings.shadows, planted.shadows),
 	}
+}
+// The buildings' shadows and the trees', cell by cell, each cell one path: filled as one shape, the ground is not
+// darkened twice where a tree stands in a building's shadow.
+function together(cells, more) {
+	const extra = new Map(more.map((c) => [c.x + ',' + c.y, c]))
+	const out = cells.map((c) => {
+		const k = c.x + ',' + c.y
+		const t = extra.get(k)
+		if (!t) return c
+		extra.delete(k)
+		const path = new Path2D(c.path)
+		path.addPath(t.path)
+		return { ...c, path }
+	})
+	return [...out, ...extra.values()]
 }
 
 // ---------------------------------------------------------------- camera
@@ -332,7 +357,10 @@ const C = {
 	water: '#a5cfdc',
 	airfield: '#d5e0b3',
 	green: '#c3d9a2',
+	park: '#c7dba6',
 	wood: '#a8ca8d',
+	scrub: '#b6cf98',
+	walk: '#efe8d6',
 	pitch: '#b4d391',
 	apron: '#dddcd5',
 	works: '#e8dcc0',
@@ -390,8 +418,10 @@ function drawBase() {
 	c.fill(paths.water)
 	c.fillStyle = C.airfield
 	c.fill(paths.airfield)
+	fillCells(paths.park, C.park)
 	fillCells(paths.green, C.green)
 	fillCells(paths.wood, C.wood)
+	fillCells(paths.scrub, C.scrub)
 	fillCells(paths.pitch, C.pitch)
 	// Hillshading over the land and parks, under the streets and the pavement.
 	const shade = paths.shade
@@ -402,6 +432,12 @@ function drawBase() {
 	c.fill(paths.works)
 
 	c.lineCap = c.lineJoin = 'round'
+	// The footpaths in the parks: too fine to show from far away.
+	if (z > 0.35) {
+		c.strokeStyle = C.walk
+		c.lineWidth = px(2.4, 0.7)
+		for (const cell of visible(paths.walks, view)) c.stroke(cell.path)
+	}
 	const roadStyles = [
 		{ w: 15, min: 2.2, fill: '#f4cf86', edge: '#d7a955' },
 		{ w: 10, min: 1.4, fill: '#fffdf7', edge: '#d9d0bd' },
@@ -478,7 +514,9 @@ function drawBase() {
 	}
 
 	// The buildings' shadows, one path for each cell, so that where two overlap the ground is not darkened twice.
-	fillCells(z < 0.2 ? paths.buildings.wideShadows : paths.buildings.shadows, C.shadow)
+	// The trees' shadows join them once the trees are drawn as trees: from further away they are too small to see
+	// and, being so many, slow to fill.
+	fillCells(z < 0.2 ? paths.buildings.wideShadows : z < NEAR ? paths.buildings.shadows : paths.shadows, C.shadow)
 
 	// Jet bridges are walkways about 4 m up: their shadow on the apron, then the bridge itself.
 	const BRIDGE = 4
@@ -505,7 +543,13 @@ function drawBase() {
 		c.lineWidth = 1 / z
 		c.stroke(paths.slab.rim)
 	}
+	// The trees go before the buildings, which then hide the ones behind them. A tree with a building right behind
+	// it goes after them, as that building's wall would be painted over its crown. From far away they are all dots,
+	// too small for that to matter.
+	if (z < NEAR) drawTreeDots(c, paths.trees.far, isoView())
+	else drawTrees(c, paths.trees.back, isoView(), z)
 	drawBuildings(c, paths.buildings.blocks, isoView(), z)
+	if (z >= NEAR) drawTrees(c, paths.trees.front, isoView(), z)
 }
 
 // ---------------------------------------------------------------- lights and labels
@@ -741,10 +785,10 @@ let covered = null
 let busy = 0
 const carAt = {}
 
-function startCars(solid) {
+function startCars(hidden) {
 	if (params.get('cars') === 'off' || !map.roadInfo) return
 	traffic = createTraffic(buildNetwork(map.roads, map.roadInfo))
-	covered = coveredBy(solid)
+	covered = hidden
 	busy = busyness()
 	traffic.fill(busy)
 }
@@ -1639,10 +1683,14 @@ async function start() {
 	const res = await fetch('/data/airport.json')
 	map = await res.json()
 	setTerrain(map.terrain)
-	// Before the paths: the landmarks take their buildings, and the roads under the bridge, out of the map.
-	const solid = map.buildings // all of them: a landmark's model hides the road behind it as its buildings did
-	paths = buildPaths(placeLandmarks(map, onIsland))
-	startCars(solid)
+	// What the buildings hide, for the cars and the trees: all of them as the map file has them, since a landmark's
+	// drawing hides what is behind it as its buildings did.
+	const hidden = coveredBy(map.buildings)
+	const trees = plantTrees(map, { inside: onIsland, covered: hidden })
+	// Before the paths: the landmarks and the airport's drawn buildings take their buildings, and the roads under
+	// the bridge, out of the map.
+	paths = buildPaths([...placeLandmarks(map, onIsland), ...placeAirport(map)], trees)
+	startCars(hidden)
 	home()
 	updateNight()
 	requestAnimationFrame(frame)

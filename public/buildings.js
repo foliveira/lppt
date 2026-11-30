@@ -179,6 +179,10 @@ function span(item, u) {
 // Of two buildings that overlap on screen, which one is farther away: compared on the vertical screen line through
 // the middle of the width they share, where the one whose footprint lies wholly behind the other's is farther. Negative
 // when `a` is. Long or bent buildings can still fool one line; the depth of the nearest corner settles the rest.
+//
+// A footprint with bays fools it too: what stands in a bay is neither wholly behind nor wholly in front. A drawing
+// that says it stands against another building's wall (a jet bridge, in a bay of its terminal) is taken to be the
+// nearer of the two there.
 function farther(a, b) {
 	const u = (Math.max(a.u0, b.u0) + Math.min(a.u1, b.u1)) / 2
 	const sa = span(a, u)
@@ -186,6 +190,7 @@ function farther(a, b) {
 	if (sa && sb) {
 		if (sa[1] <= sb[0] + 0.05) return -1
 		if (sb[1] <= sa[0] + 0.05) return 1
+		if (a.against !== b.against) return a.against ? 1 : -1
 		return sa[0] + sa[1] - sb[0] - sb[1]
 	}
 	return a.key - b.key
@@ -260,7 +265,7 @@ export function prepareBuildings(map, inside, models = []) {
 			ov[i / 2] = isoV(outer[i], outer[i + 1])
 			key = Math.max(key, ov[i / 2])
 		}
-		items.push({ pieces, u0, u1, v0, v1, ou, ov, key, glow })
+		items.push({ pieces, u0, u1, v0, v1, ou, ov, key, glow, against: false })
 
 		const all = cellAt(shadowCells, outer[0], outer[1])
 		const wide = pieces.at(-1).top >= 12 && cellAt(wideCells, outer[0], outer[1])
@@ -296,7 +301,7 @@ export function prepareBuildings(map, inside, models = []) {
 			ov[i / 2] = isoV(outer[i], outer[i + 1])
 			key = Math.max(key, ov[i / 2])
 		}
-		items.push({ pieces: [], model: m, u0, u1, v0, v1, ou, ov, key })
+		items.push({ pieces: [], model: m, u0, u1, v0, v1, ou, ov, key, against: !!m.against })
 		// Each face's shadow goes in the cell of its own first point, as a long model reaches across several.
 		for (const s of m.shadows) {
 			for (const cells of [shadowCells, wideCells]) {
@@ -387,7 +392,7 @@ export function prepareBuildings(map, inside, models = []) {
 	}
 
 	// One block of paths for each layer and cell, so a zoomed-in view only fills what it shows.
-	const blank = (l) => ({ layer: l, u0: Infinity, u1: -Infinity, v0: Infinity, v1: -Infinity, walls: new Map(), roofs: new Map(), glow: new Map(), models: [], mask: null, cover: null })
+	const blank = (l) => ({ layer: l, u0: Infinity, u1: -Infinity, v0: Infinity, v1: -Infinity, walls: new Map(), roofs: new Map(), glow: new Map(), stages: [], models: [], mask: null })
 	const grow = (e, it) => {
 		e.u0 = Math.min(e.u0, it.u0)
 		e.u1 = Math.max(e.u1, it.u1)
@@ -402,7 +407,10 @@ export function prepareBuildings(map, inside, models = []) {
 		if (!e) cells.set(k, (e = blank(layer[i])))
 		grow(e, it)
 		if (it.model) {
-			let glowing = false
+			// A drawing's light goes on in stages, in the order it is painted: the lit shapes, then whatever is
+			// painted in front of them, which keeps their light off it. Lit shapes that come after that (the roof
+			// lights on a roof that hides a lit wall) start the next stage.
+			let stage = null
 			for (const op of it.model.ops) {
 				const path = new Path2D()
 				for (const p of op.polys) {
@@ -411,10 +419,10 @@ export function prepareBuildings(map, inside, models = []) {
 				}
 				e.models.push({ ...op, path })
 				if (op.fill && !op.alpha) (e.mask ||= new Path2D()).addPath(path)
-				if (op.glow) pathIn(e.glow, op.glow).addPath(path)
-				// What the model paints in front of its own lit faces keeps their light off it.
-				else if (glowing && op.fill && !op.alpha) (e.cover ||= new Path2D()).addPath(path)
-				glowing ||= !!op.glow
+				if (op.glow) {
+					if (!stage || stage.cover) e.stages.push((stage = { glow: new Map(), cover: null }))
+					pathIn(stage.glow, op.glow).addPath(path)
+				} else if (stage && op.fill && !op.alpha) (stage.cover ||= new Path2D()).addPath(path)
 			}
 		}
 		for (const p of it.pieces) {
@@ -513,18 +521,25 @@ export function lightBuildings(c, entries, view, night, cut) {
 			for (const path of e.roofs.values()) c.fill(path)
 			if (e.mask) c.fill(e.mask)
 		}
-		if (!e.glow.size) continue
 		c.globalCompositeOperation = 'lighter'
 		c.globalAlpha = night
 		for (const [colour, path] of e.glow) {
 			c.fillStyle = colour
 			c.fill(path)
 		}
-		if (e.cover) {
-			c.globalCompositeOperation = 'destination-out'
-			c.globalAlpha = 1
-			c.fillStyle = '#000'
-			c.fill(e.cover)
+		for (const stage of e.stages) {
+			c.globalCompositeOperation = 'lighter'
+			c.globalAlpha = night
+			for (const [colour, path] of stage.glow) {
+				c.fillStyle = colour
+				c.fill(path)
+			}
+			if (stage.cover) {
+				c.globalCompositeOperation = 'destination-out'
+				c.globalAlpha = 1
+				c.fillStyle = '#000'
+				c.fill(stage.cover)
+			}
 		}
 		c.fillStyle = '#000'
 	}
