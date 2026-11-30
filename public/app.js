@@ -46,6 +46,29 @@ let dirty = true // #base and #over must be drawn again at the next frame
 let margin = 0 // CSS pixels drawn beyond each edge of the screen on #base and #over
 const cam = { x: 60, y: -650, z: 0.2 }
 
+// The names on the map (places, buildings, stations) and the callsigns beside the aircraft are off until asked for:
+// with the button in the panel, the L key, or `?labels=on` in the address. The choice is kept for the next visit,
+// where the browser allows it. What the airfield itself is signed with is always shown: the runway's numbers, the
+// taxiways' letters, and the numbers of the stands and gates.
+const remembered = (key) => {
+	try {
+		return localStorage.getItem(key)
+	} catch {
+		return null
+	}
+}
+let labels = (params.get('labels') || remembered('labels')) === 'on'
+function setLabels(on) {
+	labels = on
+	$('labels').setAttribute('aria-pressed', String(on))
+	try {
+		localStorage.setItem('labels', on ? 'on' : 'off')
+	} catch {
+		// Not remembered, then.
+	}
+	dirty = true
+}
+
 // ---------------------------------------------------------------- map geometry
 
 // Every ground path is lifted onto the relief as it is built. Rings repeat their first point at the end, so they
@@ -662,7 +685,7 @@ function drawOver() {
 			if (p) label(c, g.ref, p[0], p[1], { size: 10, weight: 700, fill: '#c8452f', halo })
 		}
 	}
-	for (const l of map.labels) {
+	for (const l of labels ? map.labels : []) {
 		if (l.kind === 'apron' ? z < 0.6 || z > 2.5 : l.kind === 'building' ? z < 0.5 : l.kind === 'landmark' ? z < 0.3 : z < 0.14) continue
 		// Names of buildings sit on their roofs.
 		const p = on(l.x, l.y, 80, l.h || 0)
@@ -672,6 +695,7 @@ function drawOver() {
 		else label(c, l.text, p[0], p[1], { size: 10, weight: 500, fill: dark ? '#b9c2ca' : '#7a838c', halo })
 	}
 	if (z > 0.11) {
+		// The stations' markers stay when the names are off.
 		const stop = (s, colour, letter) => {
 			const p = on(s.x, s.y, 60)
 			if (!p) return
@@ -680,7 +704,7 @@ function drawOver() {
 			c.arc(p[0], p[1], 6, 0, Math.PI * 2)
 			c.fill()
 			label(c, letter, p[0], p[1] + 0.5, { size: 8, weight: 700, fill: '#fff', halo: null })
-			if (z > 0.2) label(c, s.name, p[0], p[1] + 14, { size: 10, weight: 500, fill: ink, halo })
+			if (labels && z > 0.2) label(c, s.name, p[0], p[1] + 14, { size: 10, weight: 500, fill: ink, halo })
 		}
 		for (const s of map.metroStations) stop(s, '#c8452f', 'M')
 		for (const s of map.railStations) stop(s, '#4a5661', 'R')
@@ -1235,7 +1259,8 @@ function drawLive(time) {
 		}
 	}
 
-	// Callsigns: always for whatever is moving or picked out, and for parked aircraft once zoomed in.
+	// Callsigns: always for the aircraft picked out or pointed at. With the labels on, also for whatever is moving,
+	// and for parked aircraft once zoomed in.
 	ctx.font = '600 11px system-ui, sans-serif'
 	ctx.textBaseline = 'middle'
 	ctx.textAlign = 'left'
@@ -1243,7 +1268,7 @@ function drawLive(time) {
 		const at = screenPos.get(p.hex)
 		if (!at) continue
 		const moving = !p.ground || p.gs > 2
-		if (!(moving || cam.z > 0.9 || p.hex === selected || p.hex === hovered)) continue
+		if (!(p.hex === selected || p.hex === hovered || (labels && (moving || cam.z > 0.9)))) continue
 		const text = name(p)
 		const w = ctx.measureText(text).width + 10
 		const x = at.sx + at.size * 0.45 + 6
@@ -1498,6 +1523,7 @@ addEventListener('keydown', (e) => {
 	else if (e.key === 'ArrowDown') pan(0, 80)
 	else if (e.key === 'Escape') select(null)
 	else if (e.key === '0') home()
+	else if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey && !e.altKey) setLabels(!labels)
 	else return
 	constrain()
 })
@@ -1511,6 +1537,8 @@ $('follow').addEventListener('click', () => {
 	following = !following
 	$('follow').setAttribute('aria-pressed', String(following))
 })
+$('labels').setAttribute('aria-pressed', String(labels))
+$('labels').addEventListener('click', () => setLabels(!labels))
 $('collapse').addEventListener('click', () => {
 	const collapsed = $('hud').classList.toggle('collapsed')
 	$('collapse').setAttribute('aria-expanded', String(!collapsed))

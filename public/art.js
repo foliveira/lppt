@@ -276,8 +276,11 @@ export class Art {
 	// `o.bands`, `o.rows` and `o.posts` (one or a list of each) draw on the walls: bands `{ from, to, colour, glow,
 	// alpha }` are strips of another colour along them (glazing, a plinth), rows `{ at: [heights], colour, width,
 	// alpha }` are lines along them (floors, cornices) and posts `{ from, to, every, colour, width, alpha }` stand on
-	// them every so many metres (mullions, louvres, windows). Each run of walls is drawn whole, with all that is on
-	// it, before the next nearer one, so that a wall in front hides what is on the one behind.
+	// them every so many metres (mullions, louvres, windows). Posts given `at: [heights]` and `tall` in place of
+	// `from` and `to` stand `tall` metres high at each of those heights: the windows of a building, floor by floor.
+	// Those are as wide as `width` metres of their wall are seen, so narrower on a wall seen from the side.
+	// Each run of walls is drawn whole, with all that is on it, before the next nearer one, so that a wall in front
+	// hides what is on the one behind.
 	wall(ring, base, top, colour, o = {}) {
 		const { paint, inside, bands = [], rows = [], posts = [], ...rest } = o
 		const { r, chains } = seen(ring, inside)
@@ -304,21 +307,23 @@ export class Art {
 				this.line(s.at.map((h) => pts.map((p) => this.at(...p, height(h)(...p)))), s.colour, s.width, more(s))
 			}
 			for (const s of [posts].flat()) {
-				const from = height(s.from)
-				const to = height(s.to)
-				const lines = []
+				const stretches = s.at ? s.at.map((h) => [() => h, () => h + s.tall]) : [[height(s.from), height(s.to)]]
+				const widths = new Map()
 				let left = s.every / 2
 				for (let i = 0; i + 1 < pts.length; i++) {
 					const p = pts[i]
 					const q = pts[i + 1]
 					const len = Math.hypot(q[0] - p[0], q[1] - p[1])
+					if (len < 1e-9) continue
+					const width = s.at ? Math.max(0.2, Math.round((s.width * Math.abs(isoU(q[0] - p[0], q[1] - p[1])) * 10) / len) / 10) : s.width
+					if (!widths.has(width)) widths.set(width, [])
 					for (; left < len; left += s.every) {
 						const m = [p[0] + ((q[0] - p[0]) * left) / len, p[1] + ((q[1] - p[1]) * left) / len]
-						lines.push([this.at(...m, from(...m)), this.at(...m, to(...m))])
+						for (const [from, to] of stretches) widths.get(width).push([this.at(...m, from(...m)), this.at(...m, to(...m))])
 					}
 					left -= len
 				}
-				this.line(lines, s.colour, s.width, more(s))
+				for (const [width, lines] of widths) this.line(lines, s.colour, width, more(s))
 			}
 		}
 	}

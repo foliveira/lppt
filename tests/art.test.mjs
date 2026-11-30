@@ -93,6 +93,18 @@ describe('drawings', () => {
 		assert.ok(ops.findIndex((op) => op.glow) > 0)
 	})
 
+	test('posts given heights stand at each of them, narrower on a wall seen from the side', () => {
+		const a = new Art(0, 0)
+		a.wall(rect(0, 0, 30, 20), 0, 12, '#cccccc', { posts: { at: [1, 5, 9], tall: 2, every: 5, colour: '#445566', width: 1 } })
+		const windows = a.ops.filter((op) => op.stroke === '#445566')
+		// The south wall is 30 m long and the east wall 20 m: six and four windows on each of three floors.
+		assert.equal(windows.reduce((n, op) => n + op.polys.length, 0), (6 + 4) * 3)
+		for (const op of windows) for (const p of op.polys) assert.ok(close(p[0], p[2]) && p[1] > p[3], 'upright, from the sill up')
+		const widths = windows.map((op) => op.width).sort()
+		assert.equal(widths.length, 2, 'one width for each way the walls face')
+		assert.ok(widths[0] < 0.5 && widths[1] > 0.8 && widths[1] <= 1)
+	})
+
 	test('an outline given by hand replaces the one round everything the drawing stands on', () => {
 		const ell = [[0, 0], [60, 0], [60, 20], [20, 20], [20, 60], [0, 60]]
 		const a = new Art(10, 10)
