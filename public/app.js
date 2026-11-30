@@ -1,7 +1,7 @@
 // Live LPPT: a live, illustrated Lisbon airport.
 //
 // Five layers, bottom to top (see index.html): #base is the map; #night is a multiply tint that follows the sun;
-// #cars is redrawn every frame with the cars on the roads; #over holds what the night must not dim (lights,
+// #cars is redrawn every frame with the trains and the cars; #over holds what the night must not dim (lights,
 // labels); #live is redrawn every frame with the aircraft and takes the pointer. #base and #over are slow to draw at wide views, so while the camera moves they are not redrawn: the
 // last drawing is moved and scaled with a CSS transform (they are drawn with a margin beyond the screen's edges for
 // this), and drawn again only when that no longer looks right (see frame()).
@@ -18,6 +18,8 @@ import { placeLandmarks } from './landmarks.js'
 import { placeAirport } from './airport.js'
 import { plantTrees, prepareTrees, drawTrees, drawTreeDots, NEAR } from './trees.js'
 import { busyness, buildNetwork, createTraffic, locate, coveredBy, isHidden } from './cars.js'
+import { placeStations } from './stations.js'
+import { planTrains, trainsAt, carsOf, pointAt, inTunnel, trainName } from './trains.js'
 import { setTerrain, elevation, warp, unwarp, densify, groundPath, hillshade, UP, highest } from './terrain.js'
 
 const $ = (id) => document.getElementById(id)
@@ -46,10 +48,10 @@ let dirty = true // #base and #over must be drawn again at the next frame
 let margin = 0 // CSS pixels drawn beyond each edge of the screen on #base and #over
 const cam = { x: 60, y: -650, z: 0.2 }
 
-// The names on the map (places, buildings, stations) and the callsigns beside the aircraft are off until asked for:
-// with the button in the panel, the L key, or `?labels=on` in the address. The choice is kept for the next visit,
-// where the browser allows it. What the airfield itself is signed with is always shown: the runway's numbers, the
-// taxiways' letters, and the numbers of the stands and gates.
+// The names on the map (places, buildings, stations) are off until asked for: with the button in the panel, the L
+// key, or `?labels=on` in the address. The choice is kept for the next visit, where the browser allows it. What
+// moves is always named: the callsigns beside the aircraft and the trains' labels. So is what the airfield itself
+// is signed with: the runway's numbers, the taxiways' letters, and the numbers of the stands and gates.
 const remembered = (key) => {
 	try {
 		return localStorage.getItem(key)
@@ -837,13 +839,11 @@ function shade(hex, k, dark) {
 	return out
 }
 
-// Draws a vehicle as boxes standing on the road, seen as the buildings are: the sides that face the viewer, lit or
-// in shade by where the sun is, and the top. `v` holds its place on screen (sx, sy), one metre forwards (fx, fy) and
-// to the right (rx, ry) on screen, the pixels per metre of height (up) and its direction on the map (ux, uy).
-function drawVehicle(c, car, v, dark) {
+// Boxes standing on the ground, seen as the buildings are: the sides that face the viewer, lit or in shade by where
+// the sun is, and the top. `v` holds the place on screen of the box's middle (sx, sy), one metre forwards (fx, fy)
+// and to the right (rx, ry) on screen, the pixels per metre of height (up) and its direction on the map (ux, uy).
+function boxes(c, v, dark) {
 	const { sx, sy, fx, fy, rx, ry, up, ux, uy } = v
-	const h = car.len / 2
-	const w = car.wid / 2
 	const X = (a, r) => sx + fx * a + rx * r
 	const Y = (a, r, zh) => sy + fy * a + ry * r - zh * up
 	const face = (pts, fill) => {
@@ -853,10 +853,12 @@ function drawVehicle(c, car, v, dark) {
 		for (let i = 3; i < pts.length; i += 3) c.lineTo(X(pts[i], pts[i + 1]), Y(pts[i], pts[i + 1], pts[i + 2]))
 		c.fill()
 	}
-	// A box from a0 to a1 along the vehicle, `half` wide each side, from z0 to z1 metres up. `ends` and `sides`
-	// replace the colour of the front and back, and of the two long sides; `band` paints a strip [from, to] metres
-	// up across the long sides and the front (the windows of a bus).
-	const box = (a0, a1, half, z0, z1, colour, { ends, sides, band } = {}) => {
+	// A box from a0 to a1 along, `half` wide each side, from z0 to z1 metres up. `ends` and `sides` replace the
+	// colour of the front and back, and of the two long sides; `band` paints a strip [from, to] metres up across the
+	// long sides and the front (the windows of a bus), in `bandColour` if given (lit windows, which the night does
+	// not darken), and only on the long sides with `sidesOnly`; `stripe` [from, to, colour] is another strip, of
+	// paint. `roof` is the top's colour.
+	return (a0, a1, half, z0, z1, colour, { ends, sides, band, bandColour, stripe, sidesOnly, roof } = {}) => {
 		const walls = [
 			// [normal on the map, the face's two bottom corners as (a, r)]
 			[ux, uy, a1, half, a1, -half, ends],
@@ -868,18 +870,27 @@ function drawVehicle(c, car, v, dark) {
 			if (nx * VIEWER[0] + ny * VIEWER[1] <= 0) return
 			const k = nx * SUN[0] + ny * SUN[1] > 0 ? 0.1 : 0.32
 			face([pa, pr, z0, qa, qr, z0, qa, qr, z1, pa, pr, z1], shade(paint || colour, k, dark))
-			// Every wall but the back.
-			if (band && i !== 1) {
+			if (i === 1 || (sidesOnly && i < 2)) return
+			if (stripe) face([pa, pr, stripe[0], qa, qr, stripe[0], qa, qr, stripe[1], pa, pr, stripe[1]], shade(stripe[2], k, dark))
+			if (band) {
 				// Inset a little from the face's ends so the strip reads as windows set in the side.
 				const ia = pa + (qa - pa) * 0.06
 				const ir = pr + (qr - pr) * 0.06
 				const ja = qa + (pa - qa) * 0.06
 				const jr = qr + (pr - qr) * 0.06
-				face([ia, ir, band[0], ja, jr, band[0], ja, jr, band[1], ia, ir, band[1]], shade(GLASS, k * 0.5, dark))
+				face([ia, ir, band[0], ja, jr, band[0], ja, jr, band[1], ia, ir, band[1]], bandColour || shade(GLASS, k * 0.5, dark))
 			}
 		})
-		face([a0, half, z1, a1, half, z1, a1, -half, z1, a0, -half, z1], shade(colour, 0, dark))
+		face([a0, half, z1, a1, half, z1, a1, -half, z1, a0, -half, z1], shade(roof || colour, 0, dark))
 	}
+}
+
+// Draws a vehicle as boxes standing on the road (see boxes).
+function drawVehicle(c, car, v, dark) {
+	const { ux, uy } = v
+	const h = car.len / 2
+	const w = car.wid / 2
+	const box = boxes(c, v, dark)
 	const nearFront = ux * VIEWER[0] + uy * VIEWER[1] > 0
 	if (car.kind === 'lorry') {
 		// A cab at the front and a taller cargo box behind it, the farther one drawn first.
@@ -909,6 +920,7 @@ function drawCars(dt) {
 	const c = ctxCars
 	screen(c)
 	c.clearRect(0, 0, W, H)
+	drawTrains(c)
 	if (!traffic) return
 	traffic.step(dt, busy)
 	const z = cam.z
@@ -990,6 +1002,160 @@ function drawCars(dt) {
 		}
 	}
 	c.globalAlpha = 1
+}
+
+// ---------------------------------------------------------------- trains
+
+// The trains are estimated from the timetables (trains.js): where each train of each line should be now. They are
+// drawn on #cars, under the cars, as a row of boxes along the track, and named on #live.
+let rails = null
+let trainCover = null
+let trainCount = -1
+const trainLabels = []
+const TRAIN_WIDTH = 2.9
+const CONTAINERS = ['#d9662b', '#3c6fa8', '#8c2f2a', '#2f6d55', '#c9a43a', '#5d6b78', '#e9e9e4']
+const LABEL_PAINT = { urbano: '#2e7d3c', fertagus: '#24427a', alfa: '#4a5258', ic: '#a63a28', regional: '#b8611f', freight: '#5d6b78' }
+const at0 = {}
+const at1 = {}
+
+function startTrains(cover) {
+	if (params.get('trains') === 'off' || !map.rail) return
+	rails = planTrains(map)
+	trainCover = cover
+}
+
+// Whether the point s metres along a way is behind a building, worked out every 5 m along it when first asked.
+function trainHidden(way, s) {
+	if (!way.hidden) {
+		way.hidden = new Uint8Array(Math.floor(way.track.len / 5) + 2)
+		const at = {}
+		for (let i = 0; i < way.hidden.length; i++) {
+			pointAt(way.track, i * 5, at)
+			way.hidden[i] = trainCover(at.x, at.y) ? 1 : 0
+		}
+	}
+	return way.hidden[Math.round(s / 5)] === 1
+}
+
+function drawTrains(c) {
+	trainLabels.length = 0
+	if (!rails) return
+	const trains = trainsAt(rails, Date.now())
+	if (trains.length !== trainCount) {
+		trainCount = trains.length
+		$('count-trains').textContent = String(trains.length)
+	}
+	const z = cam.z
+	const view = worldView()
+	const [ma, mb, mc, md] = M
+	const dark = night * 0.7
+	const lit = night > 0.35
+	const parts = []
+	for (const train of trains) {
+		let head = null
+		for (const part of carsOf(train)) {
+			const mid = (part.front + part.back) / 2
+			if (inTunnel(train.way.track, mid) || trainHidden(train.way, mid)) continue
+			pointAt(train.way.track, part.front, at0)
+			pointAt(train.way.track, part.back, at1)
+			const x = (at0.x + at1.x) / 2
+			const y = (at0.y + at1.y) / 2
+			if (x < view.x0 - 40 || x > view.x1 + 40 || y < view.y0 - 40 || y > view.y1 + 40 || !onIsland(x, y)) continue
+			const len = Math.hypot(at0.x - at1.x, at0.y - at1.y)
+			if (len < 1) continue
+			parts.push({ train, part, x, y, ux: (at0.x - at1.x) / len, uy: (at0.y - at1.y) / len, len, index: parts.length })
+			if (!head) head = parts.at(-1)
+		}
+		if (head) {
+			const [sx, sy] = toScreen(head.x, head.y, train.kind.tall + 2)
+			trainLabels.push({ sx, sy, text: trainName(train), paint: LABEL_PAINT[train.line.kind] || '#4a5661' })
+		}
+	}
+	// The farthest first, so that nearer cars cover them.
+	parts.sort((a, b) => isoV(a.x, a.y) - isoV(b.x, b.y))
+	for (const { train, part, x, y, ux, uy, len, index } of parts) {
+		const kind = train.kind
+		const [sx, sy] = toScreen(x, y)
+		const fx = (ma * ux + mc * uy) * z
+		const fy = (mb * ux + md * uy) * z
+		const rx = (-ma * uy + mc * ux) * z
+		const ry = (-mb * uy + md * ux) * z
+		const h = len / 2
+		const w = TRAIN_WIDTH / 2
+		const body = part.loco ? kind.loco.body : kind.body
+		if (len * z < 6) {
+			// From far away a car is a short thick line in its colour; at night a line of lit windows.
+			c.strokeStyle = lit && !kind.wagons ? '#f4d79a' : shade(body, 0.1, dark)
+			c.lineWidth = Math.max(1.4, TRAIN_WIDTH * z)
+			c.lineCap = 'butt'
+			c.beginPath()
+			c.moveTo(sx - fx * h, sy - fy * h)
+			c.lineTo(sx + fx * h, sy + fy * h)
+			c.stroke()
+			continue
+		}
+		const up = LIFT * z
+		// The shadow, a little to the east, as every shadow on the map.
+		const ox = (ma * SHADOW[0] + mc * SHADOW[1]) * z * kind.tall
+		const oy = (mb * SHADOW[0] + md * SHADOW[1]) * z * kind.tall
+		c.fillStyle = `rgb(40 30 24 / ${0.22 * (1 - night)})`
+		c.beginPath()
+		for (let i = 0; i <= 4; i++) {
+			const px = sx + (ox * i) / 4
+			const py = sy + (oy * i) / 4
+			c.moveTo(px - fx * h + rx * w, py - fy * h + ry * w)
+			c.lineTo(px + fx * h + rx * w, py + fy * h + ry * w)
+			c.lineTo(px + fx * h - rx * w, py + fy * h - ry * w)
+			c.lineTo(px - fx * h - rx * w, py - fy * h - ry * w)
+		}
+		c.fill()
+		const box = boxes(c, { sx, sy, fx, fy, rx, ry, up, ux, uy }, dark)
+		const windows = lit ? '#f4d79a' : null
+		// The bogies and the frame under the body, dark.
+		box(-h + 0.6, h - 0.6, w * 0.8, 0, 1.1, '#3a3d40')
+		if (kind.wagons && !part.loco) {
+			// A container wagon: the flat frame, and one long container or two short ones.
+			const colour = CONTAINERS[(index * 7 + train.dir * 3 + Math.floor(train.s)) % CONTAINERS.length]
+			box(-h, h, w * 0.92, 1.1, 1.4, '#55595d')
+			if ((index + train.dir) % 3) box(-h + 0.4, h - 0.4, w * 0.86, 1.4, kind.tall, colour)
+			else {
+				box(-h + 0.4, -0.3, w * 0.86, 1.4, kind.tall, colour)
+				box(0.3, h - 0.4, w * 0.86, 1.4, kind.tall, CONTAINERS[(index * 3 + 1) % CONTAINERS.length])
+			}
+			continue
+		}
+		if (part.loco) {
+			// A locomotive: its body with the cab's windows across the end it is heading towards.
+			box(-h, h, w, 1.1, kind.tall, body, { band: [2.5, 3.3], bandColour: windows, roof: '#5f6468' })
+			continue
+		}
+		// A coach or a unit's car: the body, the band of windows along it and the line's stripe under them.
+		box(-h, h, w, 1.1, kind.tall, body, { band: [2.1, 3.1], bandColour: windows || shade(kind.band || GLASS, 0.15, dark), stripe: kind.stripe && [1.4, 1.75, kind.stripe], sidesOnly: !part.cab, roof: '#b9bec2' })
+		if (part.cab && lit) {
+			// The lamps at the cab's end facing the viewer.
+			const ahead = ux * VIEWER[0] + uy * VIEWER[1] > 0 ? 1 : -1
+			const r = Math.max(0.7, 0.25 * z)
+			c.fillStyle = ahead > 0 ? '#fff3cf' : '#ff4a38'
+			for (const side of [-0.6, 0.6]) c.fillRect(sx + fx * h * ahead + rx * w * side - r, sy + fy * h * ahead + ry * w * side - 1.6 * up - r, 2 * r, 2 * r)
+		}
+	}
+}
+
+// The trains' names, on #live, above everything. They are always shown, like the aircraft's callsigns.
+function drawTrainLabels(c) {
+	c.font = '600 11px system-ui, sans-serif'
+	c.textBaseline = 'middle'
+	c.textAlign = 'left'
+	for (const l of trainLabels) {
+		if (l.sx < -200 || l.sx > W + 20 || l.sy < -20 || l.sy > H + 20) continue
+		const w = c.measureText(l.text).width + 10
+		c.fillStyle = l.paint
+		c.beginPath()
+		c.roundRect(l.sx + 4, l.sy - 16, w, 16, 8)
+		c.fill()
+		c.fillStyle = '#fff'
+		c.fillText(l.text, l.sx + 9, l.sy - 7.5)
+	}
 }
 
 // ---------------------------------------------------------------- aircraft
@@ -1344,8 +1510,9 @@ function drawLive(time) {
 		}
 	}
 
-	// Callsigns: always for the aircraft picked out or pointed at. With the labels on, also for whatever is moving,
+	// Callsigns, whether the names are on or off: for whatever is moving, for the aircraft picked out or pointed at,
 	// and for parked aircraft once zoomed in.
+	drawTrainLabels(ctx)
 	ctx.font = '600 11px system-ui, sans-serif'
 	ctx.textBaseline = 'middle'
 	ctx.textAlign = 'left'
@@ -1353,7 +1520,7 @@ function drawLive(time) {
 		const at = screenPos.get(p.hex)
 		if (!at) continue
 		const moving = !p.ground || p.gs > 2
-		if (!(p.hex === selected || p.hex === hovered || (labels && (moving || cam.z > 0.9)))) continue
+		if (!(p.hex === selected || p.hex === hovered || moving || cam.z > 0.9)) continue
 		const text = name(p)
 		const w = ctx.measureText(text).width + 10
 		const x = at.sx + at.size * 0.45 + 6
@@ -1798,12 +1965,19 @@ async function start() {
 	setTerrain(map.terrain)
 	// What the buildings hide, for the cars and the trees: all of them as the map file has them, since a landmark's
 	// drawing hides what is behind it as its buildings did.
-	const hidden = coveredBy(map.buildings)
+	const original = map.buildings
+	const hidden = coveredBy(original)
 	const trees = plantTrees(map, { inside: onIsland, covered: hidden })
-	// Before the paths: the landmarks and the airport's drawn buildings take their buildings, and the roads under
-	// the bridge, out of the map.
-	paths = buildPaths([...placeLandmarks(map, onIsland), ...placeAirport(map)], trees)
+	// Before the paths: the landmarks, the airport's drawn buildings and the stations take their buildings, and the
+	// roads under the bridge, out of the map.
+	const drawn = [...placeLandmarks(map, onIsland), ...placeAirport(map)]
+	const before = new Set(map.buildings)
+	drawn.push(...placeStations(map, onIsland))
+	paths = buildPaths(drawn, trees)
 	startCars(hidden)
+	// What hides the trains: the same, but for the canopies over the platforms, which the stations' models replace.
+	const kept = new Set(map.buildings)
+	startTrains(coveredBy(original.filter((b) => kept.has(b) || !before.has(b))))
 	home()
 	updateNight()
 	requestAnimationFrame(frame)

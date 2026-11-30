@@ -20,12 +20,14 @@ The idea comes from [tinysfo.com](https://tinysfo.com), which does the same for 
 - Hospital de Santa Maria, Instituto Superior Técnico with its two towers, ISEL, and the Cidade Universitária: the Reitoria and the Aula Magna, the faculties, Torre do Tombo, the Biblioteca Nacional, ISCTE and Universidade Católica. Each of their buildings is drawn on its own footprint.
 - The airport's buildings in detail: the terminals with their glass, roof lights and roof plant, the jet bridges, the hangars with their doors, the car parks with parked cars, the cargo sheds, and the control tower.
 - Trees in the streets, parks and woods, and the footpaths in the parks.
+- Trains on the railways: CP's suburban, Intercidades, Alfa Pendular and regional trains, Fertagus, and freight. They are estimated from the timetables, not tracked live (see [The trains](#the-trains)).
+- Every station has a model of its kind. A railway halt has platforms with glass shelters. A railway station has platforms under canopies and a footbridge with lift towers. A Metro station under the ground shows its entrance, a stair behind a low parapet with the red M on a post. The Metro stations above the ground (Campo Grande, Senhor Roubado, Odivelas) are glazed halls under a vault. Gare do Oriente has its own drawing.
 
-The map starts without names. The tag button in the panel, or the `L` key, shows the names of places, buildings and stations, and the callsign beside each plane. The page remembers the choice. The plane you point at or pick shows its callsign either way, and the airfield's own signs are always there: the runway's numbers, the taxiways' letters, and the numbers of the stands and gates.
+The map starts without the names of places. The tag button in the panel, or the `L` key, shows the names of places, buildings and stations. The page remembers the choice. The planes' callsigns and the trains' labels are always shown, and so are the airfield's own signs: the runway's numbers, the taxiways' letters, and the numbers of the stands and gates.
 
 Useful keys: `+` and `-` zoom, the arrow keys move the map, `0` goes back to the start view, `L` shows or hides the names, `Esc` closes the plane panel.
 
-Add `?sky=night` or `?sky=day` to the address to force night or day. Add `?cars=off` to hide the cars. Add `?labels=on` to start with the names showing.
+Add `?sky=night` or `?sky=day` to the address to force night or day. Add `?cars=off` to hide the cars, or `?trains=off` to hide the trains. Add `?labels=on` to start with the names showing.
 
 ## Run it on your computer
 
@@ -78,6 +80,8 @@ Everything the browser needs is in `public/`. It draws on canvases and loads not
 | `trees.js` | Where the trees stand and how they are drawn |
 | `planes.js` | Plane shapes, sizes and airline colours |
 | `cars.js` | The made-up cars: how many there are, where they drive and what hides them |
+| `trains.js` | The trains: the railways as a network, the lines and their usual timetables, and where each train is at a given time |
+| `stations.js` | The models of the railway and Metro stations |
 | `sky.js` | Where the sun is, for day and night |
 | `data/airport.json` | The map itself |
 
@@ -166,6 +170,16 @@ The number of cars and their speed follow the clock in Lisbon. Working days have
 
 Cars do not stop at lights or for each other. They appear only when you zoom in a little.
 
+### The trains
+
+No open service gives the positions of CP's trains, so the page estimates them from the timetables. Nothing is fetched for them.
+
+`trains.js` holds each line's usual pattern: where its trains come from and go to, where they stop, and how often they run in the morning and evening peaks, the rest of the day, the evening and at weekends. From that it works out each day's trains. A train is drawn where that timetable puts it: it speeds up and slows down like a train, runs at its line's speed between stations, and waits at each stop. The clock is the same for everyone, so every visitor sees the same trains.
+
+The lines are the Urbanos de Lisboa (Sintra, Azambuja, Santa Apolónia to Alverca), Fertagus to Roma-Areeiro, the Alfa Pendular and Intercidades to Porto, the Intercidades to the Algarve, the regional trains on the Linha do Norte, and freight through Bobadela. The patterns are approximations of the published timetables, not the timetables themselves, so a train on the map may be some minutes off the real one. Late and cancelled trains are not known.
+
+The routes follow the railways of the map. Where the map leaves a track out because it runs in a tunnel, the train goes through the gap out of sight. Trains going opposite ways keep to separate tracks wherever there are two.
+
 ## Good to know
 
 - Routes come from a public list made by volunteers. Sometimes it is wrong. If a route does not include Lisbon, the page hides it.
@@ -173,6 +187,7 @@ Cars do not stop at lights or for each other. They appear only when you zoom in 
 - The hills are drawn 1.6 times taller than they are, so you can see them.
 - adsb.fi allows its data for personal, non-commercial use.
 - The cars are made up. They show the usual traffic for the hour, not today's traffic.
+- The trains are estimated from the timetables. A late or cancelled train still shows on time.
 - Most trees in parks and woods are made up too. So are the cars in the car parks and the equipment on the terminal roofs.
 - Do not use this for navigation.
 
