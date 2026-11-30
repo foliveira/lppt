@@ -22,13 +22,14 @@ The idea comes from [TinySFO](https://tinysfo.com), but Live LPPT was built from
 - The airport's buildings in detail: the terminals with their glass, roof lights and roof plant, the jet bridges, the hangars with their doors, the car parks with parked cars, the cargo sheds, and the control tower.
 - Trees in the streets, parks and woods, and the footpaths in the parks.
 - Trains on the railways: CP's suburban, Intercidades, Alfa Pendular and regional trains, Fertagus, and freight. They are estimated from the timetables, not tracked live (see [The trains](#the-trains)).
+- The Metro's trains, as coloured bars along the Metro's lines, where the site has a key for the Metro's API. They are placed from the Metro's own waiting times (see [The Metro](#the-metro)).
 - Every station has a model of its kind. A railway halt has platforms with glass shelters. A railway station has platforms under canopies and a footbridge with lift towers. A Metro station under the ground shows its entrance, a stair behind a low parapet with the red M on a post. The Metro stations above the ground (Campo Grande, Senhor Roubado, Odivelas) are glazed halls under a vault. Gare do Oriente has its own drawing.
 
 The map starts without the names of places. The tag button in the panel, or the `L` key, shows the names of places, buildings and stations. The page remembers the choice. The planes' callsigns and the trains' labels are always shown, and so are the airfield's own signs: the runway's numbers, the taxiways' letters, and the numbers of the stands and gates.
 
 Useful keys: `+` and `-` zoom, the arrow keys move the map, `0` goes back to the start view, `L` shows or hides the names, `Esc` closes the plane panel.
 
-Add `?sky=night` or `?sky=day` to the address to force night or day. Add `?cars=off` to hide the cars, or `?trains=off` to hide the trains. Add `?labels=on` to start with the names showing.
+Add `?sky=night` or `?sky=day` to the address to force night or day. Add `?cars=off` to hide the cars, `?trains=off` to hide the trains, or `?metro=off` to hide the Metro's trains. Add `?labels=on` to start with the names showing.
 
 ## Run it on your computer
 
@@ -83,6 +84,7 @@ Everything the browser needs is in `public/`. It draws on canvases and loads not
 | `cars.js` | The made-up cars: how many there are, where they drive and what hides them |
 | `vehicles.js` | Tells the airport's vehicles in the feed from the planes, and which kind each is drawn as |
 | `trains.js` | The trains: the railways as a network, the lines and their usual timetables, and where each train is at a given time |
+| `metro.js` | The Metro's trains: the four lines and their stations, and where each train is, worked out from the waiting times |
 | `stations.js` | The models of the railway and Metro stations |
 | `sky.js` | Where the sun is, for day and night |
 | `data/airport.json` | The map itself |
@@ -95,8 +97,8 @@ When nobody is looking at the site, the server asks for nothing.
 
 | Address | What it gives |
 |---|---|
-| `/api/stream` | A live stream: planes every 2 seconds, weather when it changes |
-| `/api/aircraft`, `/api/weather` | The same data as plain JSON. The page uses these only if the stream does not work |
+| `/api/stream` | A live stream: planes every 2 seconds, weather when it changes, the Metro's waiting times every 15 seconds |
+| `/api/aircraft`, `/api/weather`, `/api/metro` | The same data as plain JSON. The page uses these only if the stream does not work |
 | `/api/flight?hex=&callsign=` | Route and plane details, for planes that are on the map now |
 
 The code for this is in three files:
@@ -129,6 +131,23 @@ Without this secret, `/api/ingest` does not exist.
 The site checks every field of what the feeder sends. If the token leaks, someone could show wrong planes until you change it. They could not do anything else.
 
 If the feeder stops, the site waits 8 seconds and then tries the data services itself. On Cloudflare that means slow updates from adsb.lol.
+
+### The Metro
+
+Metropolitano de Lisboa has an API with the waiting times of every platform: the next three trains and the seconds until each arrives. It does not say where the trains are. But a train is named at every station ahead of it, so the station where it is due soonest is its next one, and the seconds left say how far it still has to run. The page learns how long each stretch between two stations takes from the times themselves.
+
+The API needs a key. Sign up at the [Metro's API store](https://api.metrolisboa.pt/store/), make an application, and subscribe it to `EstadoServicoML`. The application has a consumer key and a consumer secret. Give them to the Worker:
+
+```
+npx wrangler secret put ML_KEY
+npx wrangler secret put ML_SECRET
+```
+
+On your computer, set `ML_KEY` and `ML_SECRET` in the environment, or in a file named `.env` beside `server.mjs`. Without them there are no Metro trains and the rest of the site works as before.
+
+The server asks the Metro once every 15 seconds while someone is watching. If the Metro fails, the server waits a minute before it asks again, and the page takes the Metro's trains off the map after 75 seconds without news.
+
+The trains run along the Metro tracks of the map. They are drawn flat, as bars in the colour of their line, because they are under the ground. At the end of a line only the next train to leave is shown. The ones waiting behind it are in sidings, and the API says nothing about those.
 
 ### The map
 
@@ -196,6 +215,7 @@ The page has the same list, under "Acknowledgements" in the side panel.
 
 - Plane positions: [adsb.fi](https://adsb.fi). It allows its data for personal, non-commercial use. [adsb.lol](https://adsb.lol) (ODbL) is the backup.
 - Routes and plane details: [adsbdb](https://www.adsbdb.com).
+- Metro waiting times: [Metropolitano de Lisboa](https://www.metrolisboa.pt), through its `EstadoServicoML` API.
 - Weather and METAR: [aviationweather.gov](https://aviationweather.gov), from the Aviation Weather Center of NOAA in the United States.
 - Day and night: the page works out where the sun is. It uses the short formulas of the Astronomical Almanac.
 
@@ -208,6 +228,7 @@ The page has the same list, under "Acknowledgements" in the side panel.
 ### Estimated or made up
 
 - The trains are estimated from the usual timetables of CP and Fertagus. Nobody tracks them, so a late or cancelled train still shows on time.
+- The Metro's trains are placed from the waiting times the Metro gives, so a train is where those times say it should be, not where a sensor saw it. Between two stations its place is an estimate.
 - The cars on the roads are made up. How many there are and how fast they go follow the usual traffic in Lisbon for the hour, not today's traffic.
 - Most trees in parks and woods are made up. So are the cars in the car parks and the equipment on the terminal roofs.
 - If OpenStreetMap has no height for a building, the height is a guess from the kind of building and its size.

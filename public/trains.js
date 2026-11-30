@@ -449,7 +449,7 @@ export function routeLine(net, line, stations, bounds, travel = new Set()) {
 }
 // A path carried on beyond its last point for `reach` metres, as straight on as the track allows, or to the end of
 // the track.
-function extend(net, path, reach) {
+export function extend(net, path, reach) {
 	const out = path.slice()
 	let left = reach
 	while (left > 0 && out.length > 1) {
@@ -475,7 +475,7 @@ function extend(net, path, reach) {
 	}
 	return out
 }
-function nodesNear(net, p, r) {
+export function nodesNear(net, p, r) {
 	const out = []
 	for (let i = 0; i < net.xs.length; i++) if (Math.hypot(net.xs[i] - p.x, net.ys[i] - p.y) < r && net.links[i].length > 1) out.push(i)
 	return out

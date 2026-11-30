@@ -1,7 +1,8 @@
 // The upstream requests in src/upstream.mjs, against a stubbed fetch: loadAircraft (two feeds, with rest periods),
-// loadWeather and loadFlight.
+// loadWeather, loadFlight, and the Metro's waiting times (metroLoader and cleanMetro).
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { FI, LOL, WX, DB, adsbdb, answer, count, flightInfo, hostOf, metar, readsb, refuseNetwork, snapshot, stubFetch } from './helpers.mjs'
 
 refuseNetwork()
@@ -262,5 +263,121 @@ describe('loadFlight', () => {
 		const { loadFlight } = await fresh()
 		stubFetch(t, () => answer('<html>Bad gateway</html>', 502, { 'content-type': 'text/html' }))
 		await assert.rejects(loadFlight('4ca123', 'TAP123'), { message: 'api.adsbdb.com answered 502' })
+	})
+})
+
+// One platform as the Metro's API sends it.
+const platform = (over = {}) => ({ stop_id: 'RM', cais: 'AL4RMO', hora: '20261130114105', comboio: '25C', tempoChegada1: 40, comboio2: '26C', tempoChegada2: 380, comboio3: '27C', tempoChegada3: 730, destino: '54', sairServico: 0, UT: 2, ...over })
+
+describe('cleanMetro', () => {
+	test('trims the answer the Metro gave on 30 November 2026', async () => {
+		const { cleanMetro } = await fresh()
+		const { resposta } = JSON.parse(await readFile(new URL('./fixtures/metro/tempoEspera.json', import.meta.url), 'utf8'))
+		const got = cleanMetro(resposta, 123)
+		assert.equal(got.now, 123)
+		// 111 platforms, three of them out of use with times months old.
+		assert.equal(got.platforms.length, 108)
+		assert.deepEqual(got.platforms[0], ['RM', '54', 5, 2, '25C', 40, '26C', 380, '27C', 730])
+		assert.ok(got.platforms.every((p) => p[2] >= 0 && p[2] <= 7))
+		assert.ok(JSON.stringify(got).length < 6000)
+	})
+
+	test('keeps only values of the expected kinds', async () => {
+		const { cleanMetro } = await fresh()
+		const got = cleanMetro([
+			platform(),
+			platform({ stop_id: 'rm<script>' }),
+			platform({ destino: 54 }),
+			platform({ hora: 'now' }),
+			platform({ stop_id: 'AL', comboio: '<b>', tempoChegada2: '380', comboio3: '27C', tempoChegada3: 99999, UT: 1 }),
+			platform({ stop_id: 'AE', comboio: 25, comboio2: '26C', tempoChegada2: 12.6, comboio3: '027D', tempoChegada3: -1, UT: 'x' }),
+			platform({ stop_id: 'CS', tempoChegada1: '--', tempoChegada2: '--', tempoChegada3: '--' }),
+			null,
+			'x',
+		])
+		assert.deepEqual(got.platforms, [
+			['RM', '54', 0, 2, '25C', 40, '26C', 380, '27C', 730],
+			['AE', '54', 0, 2, '26C', 13],
+		])
+	})
+
+	test('leaves out a platform whose times are old', async () => {
+		const { cleanMetro } = await fresh()
+		const got = cleanMetro([platform(), platform({ stop_id: 'AL', hora: '20261130113904' }), platform({ stop_id: 'AE', hora: '20261130113906' }), platform({ stop_id: 'SP', hora: '20240627150010' })])
+		assert.deepEqual(got.platforms.map((p) => [p[0], p[2]]), [['RM', 0], ['AE', 119]])
+	})
+
+	test('is null for what is not a list of platforms', async () => {
+		const { cleanMetro } = await fresh()
+		assert.equal(cleanMetro('Hora inválida.'), null)
+		assert.equal(cleanMetro({}), null)
+		assert.equal(cleanMetro(Array(401).fill(platform())), null)
+	})
+})
+
+describe('metroLoader', () => {
+	const TOKEN = 'https://api.metrolisboa.pt:8243/token'
+	const TIMES = 'https://api.metrolisboa.pt:8243/estadoServicoML/1.0.1/tempoEspera/Estacao/todos'
+	// The Metro answering normally: a token good for an hour, and one platform. `seen` keeps each request's headers.
+	const metroApi = (seen = [], { token = () => answer({ access_token: `t${seen.length}`, expires_in: 3600 }), times = () => answer({ resposta: [platform()], codigo: '200' }) } = {}) =>
+		(url, init) => {
+			seen.push({ url, method: init.method || 'GET', authorization: init.headers.authorization, body: init.body })
+			return url === TOKEN ? token() : times(init)
+		}
+
+	test('signs in with the key and secret, then asks with the token', async (t) => {
+		const { metroLoader } = await fresh()
+		clock(t)
+		const seen = []
+		stubFetch(t, metroApi(seen))
+		const got = await metroLoader({ key: 'the-key', secret: 'the-secret' })()
+		assert.deepEqual(seen, [
+			{ url: TOKEN, method: 'POST', authorization: `Basic ${btoa('the-key:the-secret')}`, body: 'grant_type=client_credentials' },
+			{ url: TIMES, method: 'GET', authorization: 'Bearer t1', body: undefined },
+		])
+		assert.deepEqual(got, { now: Date.UTC(2030, 0, 1), platforms: [['RM', '54', 0, 2, '25C', 40, '26C', 380, '27C', 730]] })
+	})
+
+	test('keeps the token until a minute before it runs out', async (t) => {
+		const { metroLoader } = await fresh()
+		const at = clock(t)
+		const calls = stubFetch(t, metroApi())
+		const load = metroLoader({ key: 'k', secret: 's' })
+		await load()
+		at(3539_000)
+		await load()
+		assert.equal(calls.filter((url) => url === TOKEN).length, 1)
+		at(3541_000)
+		await load()
+		assert.equal(calls.filter((url) => url === TOKEN).length, 2)
+	})
+
+	test('signs in again when the Metro stops taking the token', async (t) => {
+		const { metroLoader } = await fresh()
+		clock(t)
+		const seen = []
+		stubFetch(t, metroApi(seen, { times: (init) => (init.headers.authorization === 'Bearer t1' && seen.length > 2 ? answer('<ams:fault/>', 401) : answer({ resposta: [platform()], codigo: '200' })) }))
+		const load = metroLoader({ key: 'k', secret: 's' })
+		await load()
+		await load()
+		assert.deepEqual(seen.map((s) => s.authorization), ['Basic azpz', 'Bearer t1', 'Bearer t1', 'Basic azpz', 'Bearer t4'])
+	})
+
+	test('throws when the key is refused, without repeating what the Metro said', async (t) => {
+		const { metroLoader } = await fresh()
+		clock(t)
+		stubFetch(t, metroApi([], { token: () => answer({ error: 'invalid_client', error_description: 'application the-app' }, 401) }))
+		await assert.rejects(metroLoader({ key: 'k', secret: 's' })(), { message: 'api.metrolisboa.pt refused the key (401)' })
+	})
+
+	test('throws when the Metro fails or sends something else', async (t) => {
+		const { metroLoader } = await fresh()
+		clock(t)
+		stubFetch(t, metroApi([], { times: () => answer('down', 503) }))
+		await assert.rejects(metroLoader({ key: 'k', secret: 's' })(), { message: 'api.metrolisboa.pt answered 503' })
+		stubFetch(t, metroApi([], { times: () => answer({ resposta: 'Hora inválida.', codigo: '400' }) }))
+		await assert.rejects(metroLoader({ key: 'k', secret: 's' })(), { message: 'api.metrolisboa.pt sent no waiting times' })
+		stubFetch(t, metroApi([], { token: () => answer({ token_type: 'Bearer' }) }))
+		await assert.rejects(metroLoader({ key: 'k', secret: 's' })(), { message: 'api.metrolisboa.pt sent no token' })
 	})
 })

@@ -21,6 +21,7 @@ import { busyness, buildNetwork, createTraffic, locate, coveredBy, isHidden } fr
 import { isGroundVehicle, vehicleKind, KINDS } from './vehicles.js'
 import { placeStations } from './stations.js'
 import { planTrains, trainsAt, carsOf, pointAt, inTunnel, trainName } from './trains.js'
+import { planMetro, metroState, readMetro, metroTrains, metroName } from './metro.js'
 import { setTerrain, elevation, warp, unwarp, densify, groundPath, hillshade, UP, highest } from './terrain.js'
 
 const $ = (id) => document.getElementById(id)
@@ -1035,6 +1036,7 @@ function drawCars(dt, time) {
 	screen(c)
 	c.clearRect(0, 0, W, H)
 	drawTrains(c)
+	drawMetro(c, dt)
 	if (traffic) traffic.step(dt, busy)
 	// Too small to see from far away: they fade in as the view comes closer.
 	const near = clamp((cam.z - 0.13) / 0.09, 0, 1)
@@ -1200,6 +1202,84 @@ function drawTrains(c) {
 			for (const side of [-0.6, 0.6]) c.fillRect(sx + fx * h * ahead + rx * w * side - r, sy + fy * h * ahead + ry * w * side - 1.6 * up - r, 2 * r, 2 * r)
 		}
 	}
+}
+
+// ---------------------------------------------------------------- the Metro
+
+// The Metro's trains are placed from the Metro's own waiting times (metro.js), which the server passes on every
+// fifteen seconds. They run under the ground, so they are not drawn as the trains above it are, with walls and a
+// shadow: each car is a flat bar in its line's colour along the Metro's dashed line, seen through whatever stands
+// over it.
+let metro = null
+const metroLive = metroState()
+const metroShown = new Map() // for each train, the way it was last drawn on and how far along
+let metroCount = -1
+
+function startMetro() {
+	if (params.get('metro') === 'off' || !map.metro?.length) return
+	metro = planMetro(map)
+}
+function applyMetro(data) {
+	if (metro && data) readMetro(metroLive, data)
+}
+
+function drawMetro(c, dt) {
+	if (!metro || !metroLive.at) return
+	const trains = metroTrains(metro, metroLive, Date.now())
+	const z = cam.z
+	const view = worldView()
+	const [ma, mb, mc, md] = M
+	const bars = []
+	let count = 0
+	for (const train of trains) {
+		// A new answer can put a train a little ahead of or behind where it was drawn. It closes on its new place
+		// over a second or so instead of jumping there, unless that is far off or on the other way.
+		const shown = metroShown.get(train.id)
+		if (shown && shown.way === train.way && Math.abs(train.s - shown.s) < 250) train.s = shown.s + (train.s - shown.s) * Math.min(1, dt * 3)
+		metroShown.set(train.id, { way: train.way, s: train.s, seen: lastFrame })
+		let head = null
+		for (const part of carsOf(train)) {
+			pointAt(train.way.track, part.front, at0)
+			pointAt(train.way.track, part.back, at1)
+			// To the left of the line where both ways share it. The map's y runs south, so left of (ux, uy) is (uy, -ux).
+			const x = (at0.x + at1.x) / 2 + at0.uy * train.way.side
+			const y = (at0.y + at1.y) / 2 - at0.ux * train.way.side
+			if (!onIsland(x, y)) continue
+			head ??= { x, y }
+			if (x < view.x0 - 40 || x > view.x1 + 40 || y < view.y0 - 40 || y > view.y1 + 40) continue
+			const len = Math.hypot(at0.x - at1.x, at0.y - at1.y)
+			if (len < 1) continue
+			bars.push({ train, x, y, ux: (at0.x - at1.x) / len, uy: (at0.y - at1.y) / len, len })
+		}
+		if (!head) continue
+		count++
+		const [sx, sy] = toScreen(head.x, head.y, 3)
+		trainLabels.push({ sx, sy, text: metroName(train), paint: train.line.paint })
+	}
+	for (const [id, shown] of metroShown) if (shown.seen !== lastFrame) metroShown.delete(id)
+	if (count !== metroCount) {
+		metroCount = count
+		$('count-metro').textContent = String(count)
+		$('count-metro').hidden = $('count-metro-label').hidden = false
+	}
+	const width = Math.max(2.2, 3.2 * z)
+	c.lineCap = 'butt'
+	c.globalAlpha = 0.9
+	for (const pass of [0, 1]) {
+		for (const { train, x, y, ux, uy, len } of bars) {
+			const [sx, sy] = toScreen(x, y)
+			const fx = ((ma * ux + mc * uy) * z * len) / 2
+			const fy = ((mb * ux + md * uy) * z * len) / 2
+			// A pale edge under each bar, so that it stands out from the map, then the bar itself.
+			c.strokeStyle = pass ? train.line.colour : night > 0.35 ? '#1d2126' : '#fbfaf7'
+			c.lineWidth = pass ? width : width + 2
+			c.beginPath()
+			c.moveTo(sx - fx, sy - fy)
+			c.lineTo(sx + fx, sy + fy)
+			c.stroke()
+		}
+	}
+	c.globalAlpha = 1
 }
 
 // The trains' names, on #live, above everything. They are always shown, like the aircraft's callsigns.
@@ -1895,9 +1975,14 @@ const getJson = (url) => fetch(url).then((r) => (r.ok ? r.json() : null), () => 
 function startPolling() {
 	if (polling) return
 	let weatherAt = 0
+	let metroAt = 0
 	const tick = async () => {
 		if (document.hidden) return
 		applyAircraft(await getJson('/api/aircraft'))
+		if (metro && Date.now() - metroAt > 15000) {
+			metroAt = Date.now()
+			applyMetro(await getJson('/api/metro'))
+		}
 		if (Date.now() - weatherAt > 5 * 60000) {
 			weatherAt = Date.now()
 			applyWeather(await getJson('/api/weather'))
@@ -1924,6 +2009,7 @@ function connect() {
 	}
 	stream.addEventListener('aircraft', parsed(applyAircraft))
 	stream.addEventListener('weather', parsed(applyWeather))
+	stream.addEventListener('metro', parsed(applyMetro))
 	// The browser reconnects by itself after an error. A stream that keeps failing without ever delivering (a proxy
 	// that will not pass it, say) is given up on.
 	stream.onerror = () => {
@@ -2058,6 +2144,7 @@ async function start() {
 	// What hides the trains: the same, but for the canopies over the platforms, which the stations' models replace.
 	const kept = new Set(map.buildings)
 	startTrains(coveredBy(original.filter((b) => kept.has(b) || !before.has(b))))
+	startMetro()
 	home()
 	updateNight()
 	requestAnimationFrame(frame)

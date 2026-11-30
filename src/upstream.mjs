@@ -1,4 +1,4 @@
-// The three live data sources, each as a plain function that asks upstream once and returns the trimmed answer.
+// The live data sources, each as a plain function that asks upstream once and returns the trimmed answer.
 // Caching is left to the caller, because it differs between the Node server (memory) and the Cloudflare Worker
 // (the edge cache). Only `fetch` and other web standards are used here, so both can import this file.
 
@@ -7,7 +7,7 @@ const RADIUS_NM = 7
 const UA = 'airport-map/0.1'
 
 // How long each answer may be reused, in seconds.
-export const TTL = { aircraft: 2, weather: 300, flight: 6 * 3600 }
+export const TTL = { aircraft: 2, weather: 300, flight: 6 * 3600, metro: 15 }
 
 // A callsign as transponders send it. They pad it to eight characters with '@', which stands for a blank, so an
 // aircraft that sends none arrives as '@@@@@@@@'. Both are read as spaces and trimmed away.
@@ -162,5 +162,82 @@ export async function loadFlight(hex, callsign) {
 	return {
 		aircraft: a ? { type: a.type, manufacturer: a.manufacturer, owner: a.registered_owner, country: a.registered_owner_country_name, reg: a.registration } : null,
 		route: f ? { airline: f.airline?.name || '', iata: f.callsign_iata || '', origin: place(f.origin), destination: place(f.destination) } : null,
+	}
+}
+
+// ---------------------------------------------------------------- Metro de Lisboa
+
+const ML = 'https://api.metrolisboa.pt:8243'
+const ML_API = `${ML}/estadoServicoML/1.0.1`
+
+// A platform's time, 'YYYYMMDDhhmmss' in Lisbon, as milliseconds. It is read as if it were UTC: only the differences
+// between the times of one answer are used, never the time itself.
+function platformTime(hora) {
+	const m = typeof hora === 'string' && /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)$/.exec(hora)
+	return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : NaN
+}
+
+const STALE = 120 // seconds behind the newest platform after which a platform's times are no longer believed
+
+// The Metro's waiting times, trimmed. Upstream there is one entry for each platform with its next three trains and
+// the seconds until each arrives; here each platform is [station, destination, age, units, train, seconds, ...]:
+// `age` is how many seconds older its times are than the newest in the answer, and `units` how many units the trains
+// are made of (1 or 2, of three cars each). Platforms without a train, or whose times are old (a platform out of use
+// keeps its last answer for months), are left out, and so is every value that is not of the expected kind. Returns
+// null if `resposta` is not a list of platforms at all.
+export function cleanMetro(resposta, now = Date.now()) {
+	if (!Array.isArray(resposta) || resposta.length > 400) return null
+	const times = resposta.map((p) => platformTime(p?.hora))
+	const newest = times.reduce((max, t) => (t > max ? t : max), -Infinity)
+	const platforms = []
+	resposta.forEach((p, i) => {
+		const age = (newest - times[i]) / 1000
+		if (!p || typeof p !== 'object' || !(age <= STALE)) return
+		if (typeof p.stop_id !== 'string' || !/^[A-Z]{2}$/.test(p.stop_id) || typeof p.destino !== 'string' || !/^\d{1,3}$/.test(p.destino)) return
+		const row = [p.stop_id, p.destino, age, p.UT === 1 ? 1 : 2]
+		for (const n of ['', '2', '3']) {
+			const train = p['comboio' + n]
+			const secs = p['tempoChegada' + (n || '1')]
+			if (typeof train !== 'string' || !/^\d{1,3}[A-D]$/.test(train) || typeof secs !== 'number' || !(secs >= 0 && secs <= 7200)) continue
+			row.push(train, Math.round(secs))
+		}
+		if (row.length > 4) platforms.push(row)
+	})
+	return { now, platforms }
+}
+
+// Makes the function that asks the Metro for its waiting times. `key` and `secret` are the consumer key and secret
+// of an application in the Metro's API store. They are exchanged for a token that lasts about an hour, which is
+// kept and renewed a minute before it runs out, or at once if the Metro stops taking it.
+export function metroLoader({ key, secret }) {
+	let token = ''
+	let until = 0
+	const signIn = async () => {
+		const res = await fetch(`${ML}/token`, {
+			method: 'POST',
+			headers: { authorization: `Basic ${btoa(`${key}:${secret}`)}`, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json', 'user-agent': UA },
+			body: 'grant_type=client_credentials',
+			signal: AbortSignal.timeout(8000),
+		})
+		// The answer's body is not put in the error: it can name the application.
+		if (!res.ok) throw Object.assign(new Error(`api.metrolisboa.pt refused the key (${res.status})`), { status: res.status })
+		const body = await res.json()
+		if (typeof body?.access_token !== 'string' || !body.access_token) throw new Error('api.metrolisboa.pt sent no token')
+		token = body.access_token
+		until = Date.now() + (Math.min(Math.max(+body.expires_in || 3600, 120), 86400) - 60) * 1000
+	}
+	const ask = () => fetch(`${ML_API}/tempoEspera/Estacao/todos`, { headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'user-agent': UA }, signal: AbortSignal.timeout(8000) })
+	return async function loadMetro() {
+		if (!token || Date.now() >= until) await signIn()
+		let res = await ask()
+		if (res.status === 401) {
+			await signIn()
+			res = await ask()
+		}
+		if (!res.ok) throw Object.assign(new Error(`api.metrolisboa.pt answered ${res.status}`), { status: res.status })
+		const body = await res.json()
+		const clean = body?.codigo === '200' ? cleanMetro(body.resposta) : null
+		if (!clean) throw new Error('api.metrolisboa.pt sent no waiting times')
+		return clean
 	}
 }

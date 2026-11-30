@@ -1,5 +1,6 @@
 // The one place that talks to the upstream services. However many browsers are watching, a Hub asks adsb.fi once
 // every two seconds and the weather service once every five minutes, and hands each answer to every subscriber.
+// Where the Metro's key is set, it also asks the Metro for its waiting times every fifteen seconds.
 // With nobody watching it asks for nothing. The Node server holds one Hub in memory; on Cloudflare one Durable
 // Object holds the only Hub for the whole world (see worker.mjs).
 import { TTL, loadAircraft, loadWeather, loadFlight } from './upstream.mjs'
@@ -8,6 +9,8 @@ export class Hub {
 	subscribers = new Set()
 	aircraft = { value: null, at: 0, pending: null }
 	weather = { value: null, at: 0, pending: null }
+	metro = { value: null, at: 0, pending: null }
+	metroNotBefore = 0
 	flights = new Map()
 	timer = null
 
@@ -19,9 +22,11 @@ export class Hub {
 
 	// `onDemand(wanted)` is called when the first watcher arrives and when the last one leaves.
 	// `feederPresent()` says whether something is connected that pushes snapshots in (see push below).
-	constructor({ onDemand = () => {}, feederPresent = () => false } = {}) {
+	// `loadMetro()` asks the Metro for its waiting times (metroLoader in upstream.mjs); without it there is no Metro.
+	constructor({ onDemand = () => {}, feederPresent = () => false, loadMetro = null } = {}) {
 		this.onDemand = onDemand
 		this.feederPresent = feederPresent
+		this.loadMetro = loadMetro
 	}
 
 	#checkDemand() {
@@ -45,13 +50,16 @@ export class Hub {
 		return Date.now() - this.pushedAt < 8000 || (this.feederPresent() && Date.now() - this.demandSince < 8000)
 	}
 
-	// `send(event, value)` is called with 'aircraft' every two seconds and with 'weather' when it is refreshed.
+	// `send(event, value)` is called with 'aircraft' every two seconds, with 'weather' when it is refreshed, and
+	// with 'metro' every fifteen seconds where there is a Metro.
 	// Returns the function that ends the subscription.
 	subscribe(send) {
 		this.subscribers.add(send)
 		// A newcomer gets what is already known at once, instead of waiting for the next round.
 		if (this.weather.value) send('weather', this.weather.value)
 		if (this.aircraft.value && Date.now() - this.aircraft.at < 5000) send('aircraft', this.aircraft.value)
+		// The Metro's times count down from when they were asked for, so an answer kept for some seconds says how many.
+		if (this.metro.value && Date.now() - this.metro.at < 2 * TTL.metro * 1000) send('metro', { ...this.metro.value, late: Date.now() - this.metro.at })
 		this.#checkDemand()
 		if (!this.timer) this.#round()
 		return () => {
@@ -85,6 +93,16 @@ export class Hub {
 			this.#refresh(this.weather, loadWeather).then(
 				(value) => this.#broadcast('weather', value),
 				() => {},
+			)
+		}
+		if (this.loadMetro && !this.metro.pending && Date.now() - this.metro.at >= TTL.metro * 1000 && Date.now() >= this.metroNotBefore) {
+			// Not awaited either. A Metro that fails is left alone for a minute, and the browsers, hearing nothing, take
+			// its trains off the map.
+			this.#refresh(this.metro, this.loadMetro).then(
+				(value) => this.#broadcast('metro', value),
+				() => {
+					this.metroNotBefore = Date.now() + 60000
+				},
 			)
 		}
 		if (!this.#fed()) {
@@ -136,6 +154,20 @@ export class Hub {
 	}
 	weatherNow() {
 		return this.#current(this.weather, TTL.weather, loadWeather)
+	}
+	// The Metro's waiting times with how old they are, or null where there is no Metro or it is failing.
+	async metroNow() {
+		if (!this.loadMetro) return null
+		if (!(this.metro.value && Date.now() - this.metro.at < TTL.metro * 1000)) {
+			if (Date.now() < this.metroNotBefore) return null
+			try {
+				await this.#refresh(this.metro, this.loadMetro)
+			} catch {
+				this.metroNotBefore = Date.now() + 60000
+				return null
+			}
+		}
+		return { ...this.metro.value, late: Date.now() - this.metro.at }
 	}
 
 	// Route and airframe for one aircraft, asked for once and kept for six hours. Only aircraft in the current

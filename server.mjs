@@ -6,14 +6,20 @@ import { readFile, stat } from 'node:fs/promises'
 import { gzipSync } from 'node:zlib'
 import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { flightQuery } from './src/upstream.mjs'
+import { flightQuery, metroLoader } from './src/upstream.mjs'
 import { Hub, sse } from './src/hub.mjs'
 
 const PORT = +process.env.PORT || 8020
 const PUBLIC = join(fileURLToPath(new URL('.', import.meta.url)), 'public')
 
 // The one Hub that asks upstream on behalf of every connected browser.
-const hub = new Hub()
+// The Metro's trains are shown only where the key of an application in the Metro's API store is set (see the README).
+// A file named .env beside this one is read for it, if there is one.
+try {
+	process.loadEnvFile(join(fileURLToPath(new URL('.', import.meta.url)), '.env'))
+} catch {}
+const { ML_KEY, ML_SECRET } = process.env
+const hub = new Hub({ loadMetro: ML_KEY && ML_SECRET ? metroLoader({ key: ML_KEY, secret: ML_SECRET }) : null })
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webp': 'image/webp' }
 const zipped = new Map()
@@ -73,6 +79,7 @@ createServer(async (req, res) => {
 		}
 		if (url.pathname === '/api/aircraft') return sendJson(req, res, 200, await hub.aircraftNow())
 		if (url.pathname === '/api/weather') return sendJson(req, res, 200, await hub.weatherNow(), 'public, max-age=60')
+		if (url.pathname === '/api/metro') return sendJson(req, res, 200, await hub.metroNow())
 		if (url.pathname === '/api/flight') {
 			const query = flightQuery(url.searchParams)
 			if (!query) return sendJson(req, res, 400, { error: 'bad hex or callsign' })

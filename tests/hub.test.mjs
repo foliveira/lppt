@@ -12,7 +12,7 @@ const aircraftAsked = (calls) => count(calls, FI) + count(calls, LOL)
 // A subscriber that keeps what it is sent, and leaves when the test ends. With `fail` its send throws, as it does
 // once a browser's connection has gone.
 function watcher(t, hub, { fail = false } = {}) {
-	const got = { aircraft: [], weather: [], calls: 0 }
+	const got = { aircraft: [], weather: [], metro: [], calls: 0 }
 	got.leave = hub.subscribe((event, value) => {
 		got.calls++
 		if (fail) throw new Error('connection gone')
@@ -442,5 +442,94 @@ describe('sse', () => {
 		assert.deepEqual([lines[0], lines[2], lines[3]], ['event: weather', '', ''])
 		assert.ok(!text.includes('\r'))
 		assert.deepEqual(JSON.parse(lines[1].slice('data: '.length)), value)
+	})
+})
+
+describe('the Metro', () => {
+	// A loader that counts how often it is asked, and fails while `down` is set.
+	const loader = () => {
+		const metro = { asked: 0, down: false }
+		metro.load = async () => {
+			metro.asked++
+			if (metro.down) throw new Error('api.metrolisboa.pt answered 503')
+			return { now: Date.now(), platforms: [['RM', '54', 0, 2, '25C', 40]] }
+		}
+		return metro
+	}
+
+	test('is not asked for, and not sent, without a loader', async (t) => {
+		mockClock(t)
+		stubFetch(t, services())
+		const hub = new Hub()
+		const w = watcher(t, hub)
+		await advance(t, 40_000)
+		assert.deepEqual(w.metro, [])
+		assert.equal(await hub.metroNow(), null)
+	})
+
+	test('is asked every fifteen seconds while someone watches, and sent to everyone', async (t) => {
+		mockClock(t)
+		stubFetch(t, services())
+		const metro = loader()
+		const hub = new Hub({ loadMetro: metro.load })
+		await advance(t, 60_000)
+		assert.equal(metro.asked, 0)
+		const a = watcher(t, hub)
+		const b = watcher(t, hub)
+		await settle()
+		assert.equal(metro.asked, 1)
+		await advance(t, 44_000)
+		assert.equal(metro.asked, 3)
+		assert.equal(a.metro.length, 3)
+		assert.deepEqual(a.metro, b.metro)
+		assert.deepEqual(a.metro[0].platforms, [['RM', '54', 0, 2, '25C', 40]])
+		a.leave()
+		b.leave()
+		await advance(t, 60_000)
+		assert.equal(metro.asked, 3)
+	})
+
+	test('tells a newcomer how old the answer it gets is', async (t) => {
+		mockClock(t)
+		stubFetch(t, services())
+		const hub = new Hub({ loadMetro: loader().load })
+		watcher(t, hub)
+		await settle()
+		await advance(t, 6000)
+		const late = watcher(t, hub)
+		assert.equal(late.metro.length, 1)
+		assert.equal(late.metro[0].late, 6000)
+	})
+
+	test('is left alone for a minute after it fails, and the aircraft go on', async (t) => {
+		mockClock(t)
+		const calls = stubFetch(t, services())
+		const metro = loader()
+		metro.down = true
+		const hub = new Hub({ loadMetro: metro.load })
+		const w = watcher(t, hub)
+		await advance(t, 58_000)
+		assert.equal(metro.asked, 1)
+		assert.deepEqual(w.metro, [])
+		assert.equal(await hub.metroNow(), null)
+		assert.equal(metro.asked, 1)
+		assert.equal(aircraftAsked(calls), 30)
+		metro.down = false
+		await advance(t, 4000)
+		assert.equal(metro.asked, 2)
+		assert.equal(w.metro.length, 1)
+	})
+
+	test('answers a plain request with the current times and their age', async (t) => {
+		mockClock(t)
+		stubFetch(t, services())
+		const metro = loader()
+		const hub = new Hub({ loadMetro: metro.load })
+		assert.equal((await hub.metroNow()).late, 0)
+		t.mock.timers.tick(9000)
+		assert.equal((await hub.metroNow()).late, 9000)
+		t.mock.timers.tick(7000)
+		assert.equal((await hub.metroNow()).late, 0)
+		assert.equal(metro.asked, 2)
 	})
 })
