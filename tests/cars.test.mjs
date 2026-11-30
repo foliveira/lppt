@@ -2,7 +2,7 @@
 // by hand.
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { busyness, buildNetwork, carsFor, createTraffic, locate, coveredBy, isHidden } from '../public/cars.js'
+import { busyness, buildNetwork, carsFor, createTraffic, readFlow, locate, coveredBy, isHidden } from '../public/cars.js'
 import { LIFT, ground } from '../public/iso.js'
 
 // A repeatable stand-in for Math.random.
@@ -239,6 +239,124 @@ describe('createTraffic', () => {
 		assert.equal(t.cars.length, 180)
 		const along = t.cars.map((c) => c.s).sort((a, b) => a - b)
 		for (let i = 1; i < along.length; i++) assert.ok(along[i] - along[i - 1] >= 12)
+	})
+})
+
+describe('readFlow', () => {
+	// HERE's line for a road: a few metres off the map's, and cut at other places.
+	const here = (speed, jam, ...p) => ({ speed, jam, p })
+
+	test('gives each direction of a road the flow of the line that runs its way', () => {
+		const n = net([1, [0, 0, 400, 0], [0, 2, 50]])
+		assert.equal(readFlow(n, [here(12, 2, -50, 4, 200, 4), here(10, 4, 200, 4, 500, 4), here(3, 8, 450, -3, -20, -3)]), 2)
+		// Eastwards: half on one of HERE's stretches and half on the next.
+		assert.deepEqual(n.ways[0].flow[0], { speed: 11, jam: 3 })
+		assert.deepEqual(n.ways[0].flow[1], { speed: 3, jam: 8 })
+	})
+
+	test('takes the nearer of two carriageways side by side, and nothing from one too far away or across', () => {
+		const n = net([0, [0, 0, 400, 0], [1, 2, 90]], [0, [400, 14, 0, 14], [1, 2, 90]], [0, [0, 100, 400, 100], [1, 2, 90]])
+		readFlow(n, [here(25, 0, 0, 2, 400, 2), here(4, 9, 400, 12, 0, 12), here(9, 5, 200, -300, 200, 300)])
+		assert.deepEqual(n.ways.map((w) => w.flow[0]?.speed), [25, 4, undefined])
+	})
+
+	test('a road known for less than half its length goes by the clock, and so does every street', () => {
+		const n = net([1, [0, 0, 400, 0], [1, 2, 50]], [2, [0, 50, 400, 50], [1, 1, 30]])
+		assert.equal(readFlow(n, [here(5, 6, 0, 0, 150, 0), here(5, 6, 0, 50, 400, 50)]), 0)
+		assert.deepEqual(n.ways.map((w) => w.flow), [[null, null], [null, null]])
+	})
+
+	test('is forgotten when there is no flow any more', () => {
+		const n = net([0, [0, 0, 400, 0], [1, 2, 90]])
+		readFlow(n, [here(5, 6, 0, 0, 400, 0)])
+		assert.ok(n.ways[0].flow[0])
+		assert.equal(readFlow(n, null), 0)
+		assert.equal(n.ways[0].flow[0], null)
+	})
+})
+
+describe('cars in the real traffic', () => {
+	const here = (speed, jam, ...p) => ({ speed, jam, p })
+	// Two one-way motorways of 10 km of lane each, far apart.
+	const pair = () => net([0, [0, 0, 5000, 0], [1, 2, 90]], [0, [0, 1000, 5000, 1000], [1, 2, 90]])
+
+	test('a road that flows freely holds fewer cars than the clock says, a jammed one many more, a closed one none', () => {
+		const n = pair()
+		assert.equal(carsFor(n, 1), 120)
+		readFlow(n, [here(25, 0, 0, 0, 5000, 0)])
+		// 10 km at 0.6 + 5.4 * 0.7 cars a kilometre, and the other road's 60.
+		assert.equal(carsFor(n, 1), 44 + 60)
+		readFlow(n, [here(2, 9, 0, 0, 5000, 0)])
+		assert.equal(carsFor(n, 1), 180 + 60)
+		// A queue is a queue at any hour.
+		assert.equal(carsFor(n, 0), 180 + 6)
+		readFlow(n, [here(0, 10, 0, 0, 5000, 0)])
+		assert.equal(carsFor(n, 1), 60)
+	})
+
+	test('new cars go where the traffic is', () => {
+		const n = pair()
+		readFlow(n, [here(3, 9, 0, 0, 5000, 0), here(25, 0, 0, 1000, 5000, 1000)])
+		const t = createTraffic(n, { random: seeded(4) })
+		t.fill(0.5)
+		const jammed = t.cars.filter((c) => c.way === n.ways[0]).length
+		assert.ok(jammed > 150 && t.cars.length - jammed < 40, `${jammed} of ${t.cars.length}`)
+		assert.deepEqual(n.ways.map((w) => w.count[0]), [jammed, t.cars.length - jammed])
+	})
+
+	test('a car goes at the speed HERE measures, never slower than a crawl, and by the clock again when the flow is gone', () => {
+		const n = net([0, [0, 0, 100000, 0], [1, 1, 90]])
+		const t = createTraffic(n, { random: seeded(3), max: 1 })
+		t.fill(1)
+		const moved = () => {
+			const from = t.cars[0].s
+			t.step(1, 1)
+			return t.cars[0].s - from
+		}
+		readFlow(n, [here(7.5, 6, 0, 0, 100000, 0)])
+		assert.ok(Math.abs(moved() - 7.5) < 1e-6)
+		readFlow(n, [here(0.3, 9.5, 0, 0, 100000, 0)])
+		assert.ok(Math.abs(moved() - 2) < 1e-6)
+		readFlow(n, null)
+		assert.ok(Math.abs(moved() - (90 / 3.6) * 0.95 * 0.45) < 1e-6)
+	})
+
+	test('no car turns into a closed road, and those with nowhere else to go fade away', () => {
+		// A motorway that forks; the left branch is closed.
+		const n = net([0, [0, 0, 300, 0], [1, 1, 90]], [0, [300, 0, 600, -200], [1, 1, 90]], [0, [300, 0, 600, 200], [1, 1, 90]])
+		readFlow(n, [here(0, 10, 300, 0, 600, -200)])
+		const t = createTraffic(n, { random: seeded(2) })
+		t.fill(1)
+		for (let i = 0; i < 300; i++) {
+			t.step(0.1, 1)
+			assert.equal(t.cars.filter((c) => !c.dying && c.way === n.ways[1]).length, 0)
+		}
+		// With the other branch closed too, the fork is a dead end.
+		readFlow(n, [here(0, 10, 300, 0, 600, -200), here(0, 10, 300, 0, 600, 200)])
+		for (let i = 0; i < 300; i++) t.step(0.1, 1)
+		assert.ok(t.cars.every((c) => c.way === n.ways[0]))
+	})
+
+	test('when a jam clears, the cars that leave are the ones on the road that had it', () => {
+		const n = pair()
+		readFlow(n, [here(3, 9, 0, 0, 5000, 0)])
+		const t = createTraffic(n, { random: seeded(6) })
+		t.fill(0.5)
+		assert.ok(n.ways[0].count[0] > 150)
+		readFlow(n, [here(25, 0, 0, 0, 5000, 0)])
+		for (let i = 0; i < 100; i++) t.step(0.01, 0.5)
+		// The cleared road should now hold 25 cars and the other its 33, as before.
+		assert.ok(n.ways[0].count[0] < 32, `${n.ways[0].count[0]} left on the cleared road`)
+		assert.ok(n.ways[1].count[0] >= 33, `${n.ways[1].count[0]} left on the other`)
+	})
+
+	test('the count of cars on each road stays true as they move, arrive and leave', () => {
+		const n = net([0, [0, 0, 500, 0], [1, 2, 90]], [0, [500, 0, 500, 500], [1, 2, 90]], [1, [500, 500, 0, 500], [0, 2, 50]], [1, [0, 500, 0, 0], [0, 2, 50]])
+		readFlow(n, [here(4, 8, 500, 0, 500, 500)])
+		const t = createTraffic(n, { random: seeded(8) })
+		t.fill(1)
+		for (let i = 0; i < 500; i++) t.step(0.1, i < 250 ? 1 : 0.1)
+		for (const w of n.ways) for (const dir of [0, 1]) assert.equal(w.count[dir], t.cars.filter((c) => !c.dying && c.way === w && c.dir === dir).length)
 	})
 })
 

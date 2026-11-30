@@ -1,5 +1,6 @@
 // The upstream requests in src/upstream.mjs, against a stubbed fetch: loadAircraft (two feeds, with rest periods),
-// loadWeather, loadFlight, and the Metro's waiting times (metroLoader and cleanMetro).
+// loadWeather, loadFlight, the Metro's waiting times (metroLoader and cleanMetro) and HERE's road traffic
+// (trafficLoader and cleanTraffic).
 import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -379,5 +380,73 @@ describe('metroLoader', () => {
 		await assert.rejects(metroLoader({ key: 'k', secret: 's' })(), { message: 'api.metrolisboa.pt sent no waiting times' })
 		stubFetch(t, metroApi([], { token: () => answer({ token_type: 'Bearer' }) }))
 		await assert.rejects(metroLoader({ key: 'k', secret: 's' })(), { message: 'api.metrolisboa.pt sent no token' })
+	})
+})
+
+// One stretch of road as HERE's flow endpoint sends it with locationReferencing=shape.
+const stretch = (flow = {}, links = [{ points: [{ lat: 38.770001, lng: -9.130004 }, { lat: 38.771, lng: -9.131 }], length: 140 }, { points: [{ lat: 38.771, lng: -9.131 }, { lat: 38.772, lng: -9.132 }], length: 140 }]) => ({
+	location: { description: 'Segunda Circular', length: 280, shape: { links } },
+	currentFlow: { speed: 12.5123, speedUncapped: 13.1, freeFlow: 22.2222, jamFactor: 4.13, confidence: 0.93, traversability: 'open', ...flow },
+})
+
+describe('cleanTraffic', () => {
+	test('makes one row for each link: speed, free speed, jam factor and the points', async () => {
+		const { cleanTraffic } = await fresh()
+		assert.deepEqual(cleanTraffic([stretch()], 123), {
+			now: 123,
+			roads: [
+				[12.5, 22.2, 4.1, 38.77, -9.13, 38.771, -9.131],
+				[12.5, 22.2, 4.1, 38.771, -9.131, 38.772, -9.132],
+			],
+		})
+	})
+
+	test('a closed road has the jam factor 10, whatever else is said of it', async () => {
+		const { cleanTraffic } = await fresh()
+		const [row] = cleanTraffic([stretch({ traversability: 'closed', speed: undefined, jamFactor: undefined, confidence: undefined })]).roads
+		assert.deepEqual(row.slice(0, 3), [0, 22.2, 10])
+	})
+
+	test('leaves out what HERE is guessing at, and every value that is not of the expected kind', async () => {
+		const { cleanTraffic } = await fresh()
+		const got = cleanTraffic([
+			stretch({ confidence: 0.4 }),
+			stretch({ speed: '12' }),
+			stretch({ freeFlow: 0 }),
+			stretch({ jamFactor: null }),
+			stretch({}, 'links'),
+			stretch({}, [{ points: [{ lat: 38.77, lng: -9.13 }] }, { points: [{ lat: '38.77', lng: -9.13 }, { lat: 38.771, lng: -9.131 }, { lat: 138, lng: -9 }] }]),
+			{ location: {} },
+			null,
+			stretch({ confidence: 0.6, jamFactor: 14, speed: 900 }, [{ points: [{ lat: 38.77, lng: -9.13 }, { lat: 38.771, lng: -9.131 }] }]),
+		])
+		assert.deepEqual(got.roads, [[70, 22.2, 10, 38.77, -9.13, 38.771, -9.131]])
+	})
+
+	test('is null for what is not a list of results', async () => {
+		const { cleanTraffic } = await fresh()
+		assert.equal(cleanTraffic(undefined), null)
+		assert.equal(cleanTraffic({ error: 'Unauthorized' }), null)
+	})
+})
+
+describe('trafficLoader', () => {
+	test('asks for the flow on the bigger roads of the map, with their shapes', async (t) => {
+		const { trafficLoader } = await fresh()
+		clock(t)
+		const calls = stubFetch(t, () => answer({ sourceUpdated: '2026-11-30T12:00:00Z', results: [stretch()] }))
+		const got = await trafficLoader({ key: 'the key' })()
+		assert.deepEqual(calls, ['https://data.traffic.hereapi.com/v7/flow?in=bbox:-9.1875,38.735,-9.085,38.815&locationReferencing=shape&functionalClasses=1,2,3,4&apiKey=the%20key'])
+		assert.equal(got.now, Date.UTC(2030, 0, 1))
+		assert.equal(got.roads.length, 2)
+	})
+
+	test('throws when HERE fails or sends something else, without giving the key away', async (t) => {
+		const { trafficLoader } = await fresh()
+		clock(t)
+		stubFetch(t, () => answer({ error: 'Unauthorized', error_description: 'apiKey invalid. the-key' }, 401))
+		await assert.rejects(trafficLoader({ key: 'the-key' })(), { message: 'data.traffic.hereapi.com answered 401' })
+		stubFetch(t, () => answer({ notices: [] }))
+		await assert.rejects(trafficLoader({ key: 'the-key' })(), { message: 'data.traffic.hereapi.com sent no traffic' })
 	})
 })

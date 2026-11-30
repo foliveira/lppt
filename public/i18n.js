@@ -133,6 +133,7 @@ export const PAGE = {
 <li>Posições dos aviões: ${link('https://adsb.fi', 'adsb.fi')} (para uso pessoal e não comercial), com ${link('https://adsb.lol', 'adsb.lol')} (ODbL) como alternativa. Ambos são alimentados por voluntários com recetores de rádio.</li>
 <li>Rotas e dados dos aviões: ${link('https://www.adsbdb.com', 'adsbdb')}. As rotas vêm de uma lista feita pela comunidade e podem estar erradas.</li>
 <li>Tempos de espera do Metro: ${link('https://www.metrolisboa.pt', 'Metropolitano de Lisboa')}, através da sua API EstadoServicoML. Os comboios são colocados a partir desses tempos, por isso, entre duas estações, o lugar de um comboio é uma estimativa.</li>
+<li>Trânsito: ${link('https://www.here.com', 'HERE')}, através da sua Traffic API, consultada a cada 15 minutos. Diz a que velocidade circula cada autoestrada e via principal, não onde estão os carros.</li>
 <li>Meteorologia e METAR: ${link('https://aviationweather.gov', 'aviationweather.gov')}, do Aviation Weather Center da NOAA.</li>
 <li>Dia e noite: a posição do sol, calculada no navegador com as fórmulas de baixa precisão do Astronomical Almanac.</li>
 </ul>
@@ -145,7 +146,7 @@ export const PAGE = {
 <h3>Estimado ou inventado</h3>
 <ul>
 <li>Os comboios são estimados a partir dos horários habituais da CP e da Fertagus. Ninguém os segue, por isso um comboio atrasado ou suprimido continua a aparecer à hora.</li>
-<li>Os carros nas estradas são inventados. O seu número e velocidade seguem o trânsito habitual de Lisboa a essa hora, não o de hoje.</li>
+<li>Os carros nas estradas são inventados. Nas autoestradas e vias principais, o seu número e velocidade seguem o trânsito medido pela HERE. Nas ruas, e quando a HERE nada dá, seguem o trânsito habitual de Lisboa a essa hora.</li>
 <li>A maior parte das árvores nos parques e matas é plantada pela página, tal como os carros nos parques de estacionamento e os equipamentos nos telhados dos terminais.</li>
 <li>Quando o OpenStreetMap não tem a altura de um edifício, a altura é estimada a partir do seu tipo e tamanho.</li>
 <li>Os edifícios conhecidos, os do aeroporto e as estações são desenhos feitos para este site. Estão onde estão os edifícios reais, mas os pormenores são aproximados.</li>

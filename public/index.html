@@ -506,6 +506,7 @@
 								<li>Plane positions: <a href="https://adsb.fi" target="_blank" rel="noopener">adsb.fi</a> (for personal, non-commercial use), with <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a> (ODbL) as a backup. Both are fed by volunteers with radio receivers.</li>
 								<li>Routes and aircraft details: <a href="https://www.adsbdb.com" target="_blank" rel="noopener">adsbdb</a>. The routes come from a community list and can be wrong.</li>
 								<li>Metro waiting times: <a href="https://www.metrolisboa.pt" target="_blank" rel="noopener">Metropolitano de Lisboa</a>, through its EstadoServicoML API. The trains are placed from those times, so between two stations a train's place is an estimate.</li>
+								<li>Road traffic: <a href="https://www.here.com" target="_blank" rel="noopener">HERE</a>, through its Traffic API, asked every 15 minutes. It says how fast each motorway and main road is moving, not where the cars are.</li>
 								<li>Weather and METAR: <a href="https://aviationweather.gov" target="_blank" rel="noopener">aviationweather.gov</a>, from NOAA's Aviation Weather Center.</li>
 								<li>Day and night: the sun's position, worked out in the browser with the low-precision formulas of the Astronomical Almanac.</li>
 							</ul>
@@ -518,7 +519,7 @@
 							<h3>Estimated or made up</h3>
 							<ul>
 								<li>The trains are estimated from the usual timetables of CP and Fertagus. They are not tracked, so a late or cancelled train still shows on time.</li>
-								<li>The cars on the roads are made up. Their number and speed follow the usual traffic in Lisbon for the hour, not today's.</li>
+								<li>The cars on the roads are made up. On the motorways and main roads their number and speed follow the traffic HERE measures. On the streets, and when HERE gives nothing, they follow the usual traffic in Lisbon for the hour.</li>
 								<li>Most trees in parks and woods are planted by the page, as are the cars in the car parks and the plant on the terminal roofs.</li>
 								<li>Where OpenStreetMap has no height for a building, the height is guessed from its kind and size.</li>
 								<li>The landmarks, the airport buildings and the stations are drawings made for this site. They stand on their real footprints, but their details are approximate.</li>

@@ -6,8 +6,8 @@ When nobody is looking at the site, the server asks for nothing.
 
 | Address | What it gives |
 |---|---|
-| `/api/stream` | A live stream: planes every 2 seconds, weather when it changes, the Metro's waiting times every 15 seconds |
-| `/api/aircraft`, `/api/weather`, `/api/metro` | The same data as plain JSON. The page uses these only if the stream does not work |
+| `/api/stream` | A live stream: planes every 2 seconds, weather when it changes, the Metro's waiting times every 15 seconds, the road traffic every 15 minutes |
+| `/api/aircraft`, `/api/weather`, `/api/metro`, `/api/traffic` | The same data as plain JSON. The page uses these only if the stream does not work |
 | `/api/flight?hex=&callsign=` | Route and plane details, for planes that are on the map now |
 | `/api/ingest` | Where the [feeder](feeder.md) pushes the planes, on Cloudflare only |
 
@@ -19,6 +19,7 @@ The code for this is in `src/upstream.mjs`, `src/hub.mjs`, `server.mjs` and `src
 - Routes and plane details come from [adsbdb](https://www.adsbdb.com).
 - Weather and METAR come from [aviationweather.gov](https://aviationweather.gov).
 - The Metro's waiting times come from the Metro's own API (see [The Metro](metro.md)).
+- How the road traffic is moving comes from [HERE](https://www.here.com)'s Traffic API (see [The cars](cars.md)).
 
 ## The airport's vehicles
 

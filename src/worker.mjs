@@ -6,7 +6,7 @@
 // to every connected browser over a server-sent event stream. So adsb.fi sees one request every two seconds from
 // this site while anyone is watching, and none when nobody is.
 import { DurableObject } from 'cloudflare:workers'
-import { TTL, flightQuery, cleanSnapshot, metroLoader } from './upstream.mjs'
+import { TTL, flightQuery, cleanSnapshot, metroLoader, trafficLoader } from './upstream.mjs'
 import { Hub, sse } from './hub.mjs'
 import { cacheKey, feederAllowed } from './worker-helpers.mjs'
 
@@ -22,7 +22,17 @@ export class FeedHub extends DurableObject {
 			feederPresent: () => this.ctx.getWebSockets('feeder').length > 0,
 			// The Metro's trains, where the secrets ML_KEY and ML_SECRET are set (see docs/metro.md).
 			loadMetro: env.ML_KEY && env.ML_SECRET ? metroLoader({ key: env.ML_KEY, secret: env.ML_SECRET }) : null,
+			// The road traffic, where the secret HERE_KEY is set (see docs/cars.md). Each answer is put in this object's
+			// storage, so that waking up for a new visitor does not mean asking HERE again before its time.
+			loadTraffic: env.HERE_KEY ? trafficLoader({ key: env.HERE_KEY }) : null,
+			keepTraffic: (value, at) => this.ctx.storage.put('traffic', { value, at }),
 		})
+		if (env.HERE_KEY) {
+			this.ctx.blockConcurrencyWhile(async () => {
+				const kept = await this.ctx.storage.get('traffic').catch(() => null)
+				if (kept) this.hub.restoreTraffic(kept.value, kept.at)
+			})
+		}
 		// The feeder's keep-alive is answered without waking this object, so an idle feeder connection costs nothing.
 		this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
 	}
@@ -75,6 +85,7 @@ export class FeedHub extends DurableObject {
 			if (url.pathname === '/api/aircraft') return json(await this.hub.aircraftNow(), 200, `public, max-age=${TTL.aircraft}`)
 			if (url.pathname === '/api/weather') return json(await this.hub.weatherNow(), 200, 'public, max-age=60')
 			if (url.pathname === '/api/metro') return json(await this.hub.metroNow(), 200, 'public, max-age=5')
+			if (url.pathname === '/api/traffic') return json(await this.hub.trafficNow(), 200, 'public, max-age=60')
 			if (url.pathname === '/api/flight') {
 				const query = flightQuery(url.searchParams)
 				if (!query) return json({ error: 'bad hex or callsign' }, 400)

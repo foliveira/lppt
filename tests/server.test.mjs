@@ -216,6 +216,12 @@ describe('server.mjs: API', { timeout: 10_000 }, () => {
 		assert.equal(metro.body, 'null')
 	})
 
+	test('has no road traffic to give when no key for HERE is set', async () => {
+		const traffic = await ask('/api/traffic')
+		assert.equal(traffic.status, 200)
+		assert.equal(traffic.body, 'null')
+	})
+
 	test('streams server-sent events', async () => {
 		const { status, headers, text } = await new Promise((resolve, reject) => {
 			const req = request({ host: HOST, port, path: '/api/stream', agent: false }, (res) => {

@@ -12,7 +12,7 @@ const aircraftAsked = (calls) => count(calls, FI) + count(calls, LOL)
 // A subscriber that keeps what it is sent, and leaves when the test ends. With `fail` its send throws, as it does
 // once a browser's connection has gone.
 function watcher(t, hub, { fail = false } = {}) {
-	const got = { aircraft: [], weather: [], metro: [], calls: 0 }
+	const got = { aircraft: [], weather: [], metro: [], traffic: [], calls: 0 }
 	got.leave = hub.subscribe((event, value) => {
 		got.calls++
 		if (fail) throw new Error('connection gone')
@@ -531,5 +531,109 @@ describe('the Metro', () => {
 		t.mock.timers.tick(7000)
 		assert.equal((await hub.metroNow()).late, 0)
 		assert.equal(metro.asked, 2)
+	})
+})
+
+describe('the road traffic', () => {
+	// A loader that counts how often it is asked, and fails while `down` is set.
+	const loader = () => {
+		const here = { asked: 0, down: false }
+		here.load = async () => {
+			here.asked++
+			if (here.down) throw new Error('data.traffic.hereapi.com answered 503')
+			return { now: Date.now(), roads: [[12.5, 22.2, 4.1, 38.77, -9.13, 38.771, -9.131]] }
+		}
+		return here
+	}
+
+	test('is not asked for, and not sent, without a loader', async (t) => {
+		mockClock(t)
+		stubFetch(t, services())
+		const hub = new Hub()
+		const w = watcher(t, hub)
+		await advance(t, 40_000)
+		assert.deepEqual(w.traffic, [])
+		assert.equal(await hub.trafficNow(), null)
+	})
+
+	test('is asked every fifteen minutes while someone watches, and sent to everyone', async (t) => {
+		mockClock(t)
+		stubFetch(t, services())
+		const here = loader()
+		const hub = new Hub({ loadTraffic: here.load })
+		await advance(t, 60_000)
+		assert.equal(here.asked, 0)
+		const a = watcher(t, hub)
+		const b = watcher(t, hub)
+		await settle()
+		assert.equal(here.asked, 1)
+		await advance(t, 898_000)
+		assert.equal(here.asked, 1)
+		await advance(t, 4000)
+		assert.equal(here.asked, 2)
+		assert.equal(a.traffic.length, 2)
+		assert.deepEqual(a.traffic, b.traffic)
+		// A newcomer gets the answer that is already there, and costs HERE nothing.
+		const late = watcher(t, hub)
+		await settle()
+		assert.equal(late.traffic.length, 1)
+		assert.equal(here.asked, 2)
+	})
+
+	test('an answer handed back after a restart is used until its fifteen minutes are up', async (t) => {
+		mockClock(t)
+		stubFetch(t, services())
+		const here = loader()
+		const kept = []
+		const first = new Hub({ loadTraffic: here.load, keepTraffic: (value, at) => kept.push({ value, at }) })
+		watcher(t, first).leave()
+		await settle()
+		assert.equal(kept.length, 1)
+		await advance(t, 600_000)
+		const second = new Hub({ loadTraffic: here.load })
+		second.restoreTraffic(kept[0].value, kept[0].at)
+		const w = watcher(t, second)
+		await settle()
+		assert.equal(w.traffic.length, 1)
+		assert.equal(here.asked, 1)
+		await advance(t, 302_000)
+		assert.equal(here.asked, 2)
+		assert.equal(w.traffic.length, 2)
+	})
+
+	test('is left alone for five minutes after it fails, and the aircraft go on', async (t) => {
+		mockClock(t)
+		const calls = stubFetch(t, services())
+		const here = loader()
+		here.down = true
+		const hub = new Hub({ loadTraffic: here.load, keepTraffic: () => assert.fail('nothing to keep') })
+		const w = watcher(t, hub)
+		await advance(t, 298_000)
+		assert.equal(here.asked, 1)
+		assert.deepEqual(w.traffic, [])
+		assert.equal(await hub.trafficNow(), null)
+		assert.equal(here.asked, 1)
+		assert.equal(aircraftAsked(calls), 150)
+		here.down = false
+		await advance(t, 4000)
+		assert.equal(here.asked, 2)
+		assert.equal(w.traffic.length, 1)
+	})
+
+	test('answers a plain request with the current traffic, and with nothing once it is too old', async (t) => {
+		mockClock(t)
+		stubFetch(t, services())
+		const here = loader()
+		const hub = new Hub({ loadTraffic: here.load })
+		assert.equal((await hub.trafficNow()).roads.length, 1)
+		t.mock.timers.tick(600_000)
+		await hub.trafficNow()
+		assert.equal(here.asked, 1)
+		here.down = true
+		t.mock.timers.tick(400_000)
+		assert.equal((await hub.trafficNow()).roads.length, 1)
+		assert.equal(here.asked, 2)
+		t.mock.timers.tick(900_000)
+		assert.equal(await hub.trafficNow(), null)
 	})
 })
