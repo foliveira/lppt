@@ -26,7 +26,7 @@ On a matched road:
 
 When a jam clears, the cars that leave are taken from the roads that hold more than they should.
 
-If HERE fails, the server waits five minutes before it asks again. A page that hears nothing for 20 minutes goes back to the clock.
+A page that hears nothing for 20 minutes goes back to the clock.
 
 ## The key
 
@@ -38,6 +38,15 @@ npx wrangler secret put HERE_KEY
 
 On your computer, set `HERE_KEY` in the environment, or in a file named `.env` beside `server.mjs`.
 
-One request every 15 minutes is at most 96 a day, about 2,900 a month, if someone is watching all the time. On Cloudflare the last answer is kept in the Durable Object's storage, so a visitor who wakes the site up does not cost a request before the 15 minutes are over. Check this number against the free allowance of your HERE plan.
+## What it can cost
+
+HERE charges by the request, so the server keeps to these rules whatever its visitors do:
+
+- It asks HERE at most once in 15 minutes, whether HERE answered or failed. That is at most 96 requests a day, about 2,900 a month, if someone is watching all the time.
+- It never asks more than 100 times in a day. The first rule already keeps it under that. The second is there in case the first goes wrong.
+- The time of each request is written down before the request is made: in the Durable Object's storage on Cloudflare, and in `.cache/traffic.json` on your computer. So starting again does not mean asking again. If it cannot be written down, HERE is not asked.
+- The address it asks for is fixed. Nothing a visitor sends reaches HERE, and the key never leaves the server.
+
+Check these numbers against the free allowance of your HERE plan.
 
 The code is in `public/cars.js`, and the request to HERE in `src/upstream.mjs`. The airport's own vehicles on the apron are real and come from the plane feed (see [The live data](api.md#the-airports-vehicles)).

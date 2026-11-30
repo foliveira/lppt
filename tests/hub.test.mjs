@@ -584,14 +584,14 @@ describe('the road traffic', () => {
 		mockClock(t)
 		stubFetch(t, services())
 		const here = loader()
-		const kept = []
-		const first = new Hub({ loadTraffic: here.load, keepTraffic: (value, at) => kept.push({ value, at }) })
+		let kept = null
+		const first = new Hub({ loadTraffic: here.load, keepTraffic: (state) => (kept = { ...kept, ...state }) })
 		watcher(t, first).leave()
 		await settle()
-		assert.equal(kept.length, 1)
+		assert.deepEqual(Object.keys(kept).sort(), ['asked', 'at', 'count', 'day', 'value'])
 		await advance(t, 600_000)
 		const second = new Hub({ loadTraffic: here.load })
-		second.restoreTraffic(kept[0].value, kept[0].at)
+		second.restoreTraffic(kept)
 		const w = watcher(t, second)
 		await settle()
 		assert.equal(w.traffic.length, 1)
@@ -601,23 +601,67 @@ describe('the road traffic', () => {
 		assert.equal(w.traffic.length, 2)
 	})
 
-	test('is left alone for five minutes after it fails, and the aircraft go on', async (t) => {
+	test('is left alone for fifteen minutes after it fails, and the aircraft go on', async (t) => {
 		mockClock(t)
 		const calls = stubFetch(t, services())
 		const here = loader()
 		here.down = true
-		const hub = new Hub({ loadTraffic: here.load, keepTraffic: () => assert.fail('nothing to keep') })
+		const hub = new Hub({ loadTraffic: here.load, keepTraffic: (state) => assert.equal(state.value, undefined) })
 		const w = watcher(t, hub)
-		await advance(t, 298_000)
+		await advance(t, 898_000)
 		assert.equal(here.asked, 1)
 		assert.deepEqual(w.traffic, [])
 		assert.equal(await hub.trafficNow(), null)
 		assert.equal(here.asked, 1)
-		assert.equal(aircraftAsked(calls), 150)
+		assert.equal(aircraftAsked(calls), 450)
 		here.down = false
 		await advance(t, 4000)
 		assert.equal(here.asked, 2)
 		assert.equal(w.traffic.length, 1)
+	})
+
+	test('however often the Hub is restarted and asked, HERE hears from it once in fifteen minutes', async (t) => {
+		mockClock(t)
+		stubFetch(t, services())
+		const here = loader()
+		here.down = true
+		let kept = {}
+		// A failing HERE and a host that restarts every ten seconds, with a visitor each time by stream and by request.
+		for (let i = 0; i < 100; i++) {
+			const hub = new Hub({ loadTraffic: here.load, keepTraffic: (state) => (kept = { ...kept, ...state }) })
+			hub.restoreTraffic(kept)
+			const w = watcher(t, hub)
+			await Promise.all([hub.trafficNow(), hub.trafficNow(), hub.trafficNow()])
+			await advance(t, 10_000)
+			w.leave()
+		}
+		// 1000 seconds: one request at the start and one after 900.
+		assert.equal(here.asked, 2)
+	})
+
+	test('is not asked at all when the request cannot be written down first', async (t) => {
+		mockClock(t)
+		stubFetch(t, services())
+		const here = loader()
+		const hub = new Hub({ loadTraffic: here.load, keepTraffic: () => Promise.reject(new Error('storage is down')) })
+		watcher(t, hub)
+		await advance(t, 2000_000)
+		assert.equal(await hub.trafficNow(), null)
+		assert.equal(here.asked, 0)
+	})
+
+	test('stops for the day at a hundred requests', async (t) => {
+		mockClock(t)
+		stubFetch(t, services())
+		const here = loader()
+		const hub = new Hub({ loadTraffic: here.load })
+		hub.restoreTraffic({ asked: Date.now() - 3600_000, day: new Date().toISOString().slice(0, 10), count: 100 })
+		watcher(t, hub)
+		await advance(t, 3600_000)
+		assert.equal(here.asked, 0)
+		// The next day it starts again.
+		await advance(t, 24 * 3600_000)
+		assert.ok(here.asked > 0 && here.asked <= 97, `${here.asked}`)
 	})
 
 	test('answers a plain request with the current traffic, and with nothing once it is too old', async (t) => {

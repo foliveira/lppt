@@ -23,14 +23,20 @@ export class FeedHub extends DurableObject {
 			// The Metro's trains, where the secrets ML_KEY and ML_SECRET are set (see docs/metro.md).
 			loadMetro: env.ML_KEY && env.ML_SECRET ? metroLoader({ key: env.ML_KEY, secret: env.ML_SECRET }) : null,
 			// The road traffic, where the secret HERE_KEY is set (see docs/cars.md). Each answer is put in this object's
-			// storage, so that waking up for a new visitor does not mean asking HERE again before its time.
+			// storage with the time HERE was asked, so that waking up for a new visitor does not mean asking HERE again
+			// before its time. The address asked for is fixed: nothing in a visitor's request reaches HERE.
 			loadTraffic: env.HERE_KEY ? trafficLoader({ key: env.HERE_KEY }) : null,
-			keepTraffic: (value, at) => this.ctx.storage.put('traffic', { value, at }),
+			keepTraffic: ({ value, at, ...asks }) => this.ctx.storage.put(value ? { traffic: { value, at }, trafficAsks: asks } : { trafficAsks: asks }),
 		})
 		if (env.HERE_KEY) {
 			this.ctx.blockConcurrencyWhile(async () => {
-				const kept = await this.ctx.storage.get('traffic').catch(() => null)
-				if (kept) this.hub.restoreTraffic(kept.value, kept.at)
+				try {
+					const kept = await this.ctx.storage.get(['traffic', 'trafficAsks'])
+					this.hub.restoreTraffic({ ...kept.get('traffic'), ...kept.get('trafficAsks') })
+				} catch {
+					// Not knowing when HERE was last asked, it is taken to have been just now.
+					this.hub.restoreTraffic({ asked: Date.now() })
+				}
 			})
 		}
 		// The feeder's keep-alive is answered without waking this object, so an idle feeder connection costs nothing.
