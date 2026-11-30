@@ -6,7 +6,7 @@ A small live model of Humberto Delgado Airport in Lisbon (LPPT). You see real pl
 
 It runs at https://lppt.live.
 
-The idea comes from [tinysfo.com](https://tinysfo.com), which does the same for San Francisco.
+The idea comes from [TinySFO](https://tinysfo.com), which does the same for San Francisco. Live LPPT was built from scratch, with its own code and drawings.
 
 ## What you see
 
@@ -193,15 +193,17 @@ The routes follow the railways of the map. Where the map leaves a track out beca
 
 ## Where the data comes from
 
-- Map: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, under the ODbL.
+- Map: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, under the ODbL, downloaded through the Overpass API.
 - Plane positions: [adsb.fi](https://adsb.fi), and [adsb.lol](https://adsb.lol) (ODbL) as a backup.
+- Plane sizes: each aircraft type's published wingspan and length.
 - Routes and plane details: [adsbdb](https://www.adsbdb.com).
 - Weather: [aviationweather.gov](https://aviationweather.gov).
+- Day and night: the sun's position, worked out in the browser with the low-precision formulas of the Astronomical Almanac.
 - Ground heights: Mapzen Terrain Tiles on AWS ([full credits](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)). For this area: Europe terrain data produced using Copernicus data and information funded by the European Union (EU-DEM layers); SRTM and GMTED2010 terrain data courtesy of the U.S. Geological Survey; global ETOPO1 terrain data from the U.S. National Oceanic and Atmospheric Administration.
 - The logo is a simple drawing after the coat of arms of Lisbon: a ship with two ravens.
 
 ## Licence
 
-The code is under the [European Union Public Licence 1.2](LICENSE) (EUPL-1.2).
+Live LPPT is made by [Fabio Oliveira](https://github.com/foliveira). The code is under the [European Union Public Licence 1.2](LICENSE) (EUPL-1.2).
 
 The map file `public/data/airport.json` is made from OpenStreetMap data, so it stays under the ODbL.
