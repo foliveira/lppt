@@ -1063,7 +1063,7 @@ function drawTrains(c) {
 			if (x < view.x0 - 40 || x > view.x1 + 40 || y < view.y0 - 40 || y > view.y1 + 40 || !onIsland(x, y)) continue
 			const len = Math.hypot(at0.x - at1.x, at0.y - at1.y)
 			if (len < 1) continue
-			parts.push({ train, part, x, y, ux: (at0.x - at1.x) / len, uy: (at0.y - at1.y) / len, len, index: parts.length })
+			parts.push({ train, part, x, y, ux: (at0.x - at1.x) / len, uy: (at0.y - at1.y) / len, len })
 			if (!head) head = parts.at(-1)
 		}
 		if (head) {
@@ -1073,7 +1073,7 @@ function drawTrains(c) {
 	}
 	// The farthest first, so that nearer cars cover them.
 	parts.sort((a, b) => isoV(a.x, a.y) - isoV(b.x, b.y))
-	for (const { train, part, x, y, ux, uy, len, index } of parts) {
+	for (const { train, part, x, y, ux, uy, len } of parts) {
 		const kind = train.kind
 		const [sx, sy] = toScreen(x, y)
 		const fx = (ma * ux + mc * uy) * z
@@ -1115,12 +1115,14 @@ function drawTrains(c) {
 		box(-h + 0.6, h - 0.6, w * 0.8, 0, 1.1, '#3a3d40')
 		if (kind.wagons && !part.loco) {
 			// A container wagon: the flat frame, and one long container or two short ones.
-			const colour = CONTAINERS[(index * 7 + train.dir * 3 + Math.floor(train.s)) % CONTAINERS.length]
+			// Chosen by the wagon's place in its train, so that a wagon keeps its containers as the train moves.
+			const n = part.n + train.seed
+			const colour = CONTAINERS[(n * 7 + train.dir * 3) % CONTAINERS.length]
 			box(-h, h, w * 0.92, 1.1, 1.4, '#55595d')
-			if ((index + train.dir) % 3) box(-h + 0.4, h - 0.4, w * 0.86, 1.4, kind.tall, colour)
+			if ((n + train.dir) % 3) box(-h + 0.4, h - 0.4, w * 0.86, 1.4, kind.tall, colour)
 			else {
 				box(-h + 0.4, -0.3, w * 0.86, 1.4, kind.tall, colour)
-				box(0.3, h - 0.4, w * 0.86, 1.4, kind.tall, CONTAINERS[(index * 3 + 1) % CONTAINERS.length])
+				box(0.3, h - 0.4, w * 0.86, 1.4, kind.tall, CONTAINERS[(n * 3 + 1) % CONTAINERS.length])
 			}
 			continue
 		}

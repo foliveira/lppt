@@ -181,6 +181,14 @@ describe('the shipped map', () => {
 		assert.ok(seen.size > 10)
 	})
 
+	test('a moving train moves between one frame and the next, not once a second', () => {
+		const start = at('2026-12-01T08:20:00Z')
+		const now = trainsAt(plan, start).filter((t) => t.moving && t.s > 0)
+		assert.ok(now.length > 0)
+		const later = new Map(trainsAt(plan, start + 16).map((t) => [t.id, t.s]))
+		for (const t of now) assert.ok(later.get(t.id) > t.s, `${t.id} did not move in 16 ms`)
+	})
+
 	test('the labels say what the train is and where it goes', () => {
 		const list = trainsAt(plan, at('2026-12-01T08:20:00Z'))
 		for (const t of list) {
