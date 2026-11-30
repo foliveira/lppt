@@ -105,6 +105,28 @@ describe('drawings', () => {
 		assert.ok(widths[0] < 0.5 && widths[1] > 0.8 && widths[1] <= 1)
 	})
 
+	test('posts with a glow are arched windows lit at night', () => {
+		const a = new Art(0, 0)
+		a.wall(rect(0, 0, 30, 20), 0, 12, '#cccccc', { posts: { from: 2, to: 6, every: 5, colour: '#6a2c1c', width: 1.4, glow: 'rgb(255 214 150 / 0.6)' } })
+		a.stand(rect(0, 0, 30, 20))
+		assertPaintable(a.done())
+		const windows = a.ops.filter((op) => op.fill === '#6a2c1c')
+		assert.equal(windows.length, 1, 'one fill for the run of walls in view')
+		assert.ok(windows.every((op) => op.glow === 'rgb(255 214 150 / 0.6)'))
+		assert.equal(windows.reduce((n, op) => n + op.polys.length, 0), 6 + 4)
+		// Two corners at the sill and seven points round the arch.
+		for (const op of windows) for (const p of op.polys) assert.equal(p.length, 18)
+		assert.ok(!a.ops.some((op) => op.stroke === '#6a2c1c'))
+	})
+
+	test('a light has no paint of its own and can be kept for holidays', () => {
+		const a = new Art(0, 0)
+		a.light([[0, 0], [2, 0], [1, 2]], 'rgb(255 205 130 / 0.85)', { holiday: true })
+		a.stand(rect(0, 0, 2, 2))
+		assertPaintable(a.done())
+		assert.deepEqual(a.ops, [{ holiday: true, glow: 'rgb(255 205 130 / 0.85)', polys: [[0, 0, 2, 0, 1, 2]] }])
+	})
+
 	test('an outline given by hand replaces the one round everything the drawing stands on', () => {
 		const ell = [[0, 0], [60, 0], [60, 20], [20, 20], [20, 60], [0, 60]]
 		const a = new Art(10, 10)

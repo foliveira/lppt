@@ -123,20 +123,24 @@ const LANDMARKS = [
 				}
 			}
 			const PYLON = '#ddd6c8'
+			// On bank holidays the bridge has more light: the pylons are washed from below, strings of lamps run up
+			// the stays, and the deck has twice the lamps. (`holiday` marks what is lit only then.)
+			const WASH = { glow: 'rgb(214 228 255 / 0.3)', holiday: true }
+			const bead = (u, v) => polygon(8, 0.7, u, v)
 			const BEAM = 86
 			const lean = (side, h) => side * (h < BEAM ? 26 - (11 * h) / BEAM : 15)
 			const leg = (s, side) => {
 				const ring = (h, hs, hw) => [pt(s - hs, lean(side, h) - hw, h), pt(s + hs, lean(side, h) - hw, h), pt(s + hs, lean(side, h) + hw, h), pt(s - hs, lean(side, h) + hw, h)]
 				const parts = [ring(5, 4, 3.2), ring(BEAM, 3, 2.6), ring(148, 2.6, 2.2)]
 				for (let k = 0; k < 2; k++) {
-					a.taper(parts[k], parts[k + 1], PYLON, k ? { cap: PYLON } : {})
+					a.taper(parts[k], parts[k + 1], PYLON, k ? { cap: PYLON, ...WASH } : WASH)
 					for (let i = 0; i < 4; i++) a.throw([parts[k][i], parts[k][(i + 1) % 4], parts[k + 1][(i + 1) % 4], parts[k + 1][i]])
 				}
 			}
 			const beam = (s, h) => {
 				const ring = [flat(s - 2.4, lean(-1, h)), flat(s + 2.4, lean(-1, h)), flat(s + 2.4, lean(1, h)), flat(s - 2.4, lean(1, h))]
-				a.wall(ring, h - 3, h + 3, PYLON)
-				a.roof(ring, h + 3, PYLON)
+				a.wall(ring, h - 3, h + 3, PYLON, WASH)
+				a.roof(ring, h + 3, PYLON, WASH)
 				a.cast(ring, h - 3, h + 3)
 			}
 			const stays = (s, side) => {
@@ -149,6 +153,8 @@ const LANDMARKS = [
 					}
 				}
 				a.line(lines, '#f6f5ef', 0.3, { alpha: 0.85 })
+				const beads = lines.flatMap(([p, q]) => range(1, 11, 1).map((k) => bead(p[0] + ((q[0] - p[0]) * k) / 12, p[1] + ((q[1] - p[1]) * k) / 12)))
+				a.light(beads, 'rgb(236 244 255 / 0.75)', { holiday: true })
 			}
 			const pylons = farFirst([[0, west[0]], [span, east[0]]], ([s]) => flat(s, 0))
 			for (const [s, base] of pylons) {
@@ -161,8 +167,12 @@ const LANDMARKS = [
 			const along = [...range(start, end - 0.01, 15), end]
 			const edge = (w, drop) => along.map((s) => a.at(...pt(s, w, ramp(s) - drop)))
 			a.fill([...edge(near * HALF, 3), ...edge(near * HALF, 0).reverse()], shade(CONCRETE, wallTone(near * t[0], near * t[1])))
-			a.fill([...edge(-HALF, 0), ...edge(HALF, 0).reverse()], '#a3a6a6')
+			a.fill([...edge(-HALF, 0), ...edge(HALF, 0).reverse()], '#a3a6a6', { glow: 'rgb(255 196 120 / 0.14)' })
 			a.line(edge(0, -0.05), '#e6e2d6', 0.6)
+			// The lamps along both edges of the deck, lit at night, and on holidays as many again between them.
+			const lamps = (from) => range(from, end - 10, 50).flatMap((s) => [-HALF + 1, HALF - 1].map((w) => a.circle(...flat(s, w), 1.1, ramp(s) + 0.5, 12)))
+			a.fill(lamps(start + 20), '#e8e4d8', { glow: 'rgb(255 205 130 / 0.85)' })
+			a.light(lamps(start + 45), 'rgb(255 205 130 / 0.85)', { holiday: true })
 			for (let i = 0; i + 1 < along.length; i++) {
 				const m = (along[i] + along[i + 1]) / 2
 				a.cast([flat(along[i], -HALF), flat(along[i + 1], -HALF), flat(along[i + 1], HALF), flat(along[i], HALF)], ramp(m) - 3, ramp(m))
@@ -175,6 +185,9 @@ const LANDMARKS = [
 				leg(s, near)
 				stays(s, near)
 			}
+			// The red lights that warn aircraft, on top of each leg.
+			const warn = pylons.flatMap(([s]) => [-1, 1].map((side) => a.circle(...flat(s, lean(side, 148)), 1.4, 149, 12)))
+			a.fill(warn, '#b8463c', { glow: 'rgb(255 64 40 / 0.9)' })
 			// The road the map draws on the water under the deck is left out.
 			const hideRoad = (r) => {
 				for (let i = 0; i < r.length; i += 2) {
@@ -332,7 +345,7 @@ const LANDMARKS = [
 				a.line(trunks, '#dfe2e0', 1)
 				a.line(branches, steel, 0.5)
 				const sides = farFirst([-1, 1], (side) => G(0, v + side * 5))
-				for (const side of sides) a.fill([P(-119, v + side * 9.75, TOP), P(119, v + side * 9.75, TOP), P(119, v, TOP + 2.5), P(-119, v, TOP + 2.5)], '#d6e8ee', { alpha: 0.38 })
+				for (const side of sides) a.fill([P(-119, v + side * 9.75, TOP), P(119, v + side * 9.75, TOP), P(119, v, TOP + 2.5), P(-119, v, TOP + 2.5)], '#d6e8ee', { alpha: 0.38, glow: 'rgb(232 242 255 / 0.14)' })
 				a.line(range(0, 14, 1).map((i) => [P(-119 + i * BAY, v - 9.75, TOP), P(-119 + i * BAY, v, TOP + 2.5), P(-119 + i * BAY, v + 9.75, TOP)]), steel, 0.4)
 				a.line([[P(-119, v, TOP + 2.5), P(119, v, TOP + 2.5)], [P(-119, v - 9.75, TOP), P(119, v - 9.75, TOP)], [P(-119, v + 9.75, TOP), P(119, v + 9.75, TOP)]], steel, 0.5)
 				a.cast([G(-119, v - 9.75), G(119, v - 9.75), G(119, v + 9.75), G(-119, v + 9.75)], TOP, TOP + 0.6)
@@ -517,7 +530,10 @@ const LANDMARKS = [
 			const a = new Art(...o)
 			// The battlements of the far side, the top of the ring, and the roof over the arena: a shallow ribbed dome.
 			const merlons = { from: TOP, to: TOP + 1.5, every: 3.4, colour: TRIM, width: 1.5 }
-			const windows = (from, to, width) => ({ from, to, every: 3.4, colour: '#6a2c1c', width })
+			// At night the brick is floodlit from below, the windows are lit and the domes catch the light.
+			const FLOOD = 'rgb(255 168 104 / 0.2)'
+			const LIT = 'rgb(255 214 150 / 0.6)'
+			const windows = (from, to, width) => ({ from, to, every: 3.4, colour: '#6a2c1c', width, glow: LIT })
 			a.wall(outer, 0, 0, null, { inside: true, posts: merlons })
 			a.between(at(outer, TOP), at(inner, TOP), '#bd6a4a')
 			const roof = range(0, 6, 1).map((k) => {
@@ -526,7 +542,7 @@ const LANDMARKS = [
 			})
 			a.shell(roof, '#dfe5e2', { ribs: 4, hoops: [2, 4], lineColour: '#bcc6c3', lineWidth: 0.25 })
 			// The wall: brick, with two floors of arched windows, a pale band and the battlements along its top.
-			a.wall(outer, 0, WALL, BRICK, { posts: [windows(2, 6, 1.1), windows(8.5, 12.5, 1.1)], rows: { at: [7.2], colour: TRIM, width: 0.4 } })
+			a.wall(outer, 0, WALL, BRICK, { glow: FLOOD, posts: [windows(2, 6, 1.4), windows(8.5, 12.5, 1.4)], rows: { at: [7.2], colour: TRIM, width: 0.4 } })
 			a.wall(outer, WALL, TOP, TRIM, { posts: merlons })
 			a.cast(outer, 0, TOP)
 			// The towers, on the footprints mapped for them, from the far one to the near one. Below the top of the
@@ -546,10 +562,10 @@ const LANDMARKS = [
 				const turn = Math.atan2(tf.s, tf.c) + Math.PI / 8
 				const shaft = polygon(8, R, tf.cx, tf.cy, turn)
 				const band = polygon(8, R + 0.6, tf.cx, tf.cy, turn)
-				a.wall(shaft, WALL, 22, BRICK, { posts: { from: 17, to: 20.5, every: 2 * R * Math.sin(Math.PI / 8), colour: '#6a2c1c', width: 0.8 } })
+				a.wall(shaft, WALL, 22, BRICK, { glow: FLOOD, posts: { from: 17, to: 20.5, every: 2 * R * Math.sin(Math.PI / 8), colour: '#6a2c1c', width: 0.9, glow: LIT } })
 				a.wall(band, 22, 23.2, TRIM)
 				a.roof(band, 23.2, TRIM)
-				a.turned(tf.cx, tf.cy, DOME.map(([k, h]) => [k * R, 23.2 + h]), '#a9c6c0')
+				a.turned(tf.cx, tf.cy, DOME.map(([k, h]) => [k * R, 23.2 + h]), '#a9c6c0', { glow: 'rgb(214 240 228 / 0.22)' })
 				a.line([a.at(tf.cx, tf.cy, 32.6), a.at(tf.cx, tf.cy, 35.5)], '#7f9a95', 0.35)
 				a.cast(shaft, WALL, 29)
 			}

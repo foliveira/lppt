@@ -409,7 +409,8 @@ export function prepareBuildings(map, inside, models = []) {
 		if (it.model) {
 			// A drawing's light goes on in stages, in the order it is painted: the lit shapes, then whatever is
 			// painted in front of them, which keeps their light off it. Lit shapes that come after that (the roof
-			// lights on a roof that hides a lit wall) start the next stage.
+			// lights on a roof that hides a lit wall) start the next stage. Shapes marked `holiday` are lit only on
+			// bank holidays, and a light with no fill or line of its own shows only at night.
 			let stage = null
 			for (const op of it.model.ops) {
 				const path = new Path2D()
@@ -417,12 +418,15 @@ export function prepareBuildings(map, inside, models = []) {
 					path.moveTo(p[0], p[1])
 					for (let i = 2; i < p.length; i += 2) path.lineTo(p[i], p[i + 1])
 				}
-				e.models.push({ ...op, path })
-				if (op.fill && !op.alpha) (e.mask ||= new Path2D()).addPath(path)
+				if (op.fill || op.stroke) e.models.push({ ...op, path })
+				const solid = op.fill && !op.alpha
+				if (solid) (e.mask ||= new Path2D()).addPath(path)
 				if (op.glow) {
-					if (!stage || stage.cover) e.stages.push((stage = { glow: new Map(), cover: null }))
-					pathIn(stage.glow, op.glow).addPath(path)
-				} else if (stage && op.fill && !op.alpha) (stage.cover ||= new Path2D()).addPath(path)
+					// A face lit only on holidays still keeps, every night, the light behind it off itself.
+					if (op.holiday && solid && stage) (stage.cover ||= new Path2D()).addPath(path)
+					if (!stage || stage.cover) e.stages.push((stage = { glow: new Map(), holiday: new Map(), cover: null }))
+					pathIn(op.holiday ? stage.holiday : stage.glow, op.glow).addPath(path)
+				} else if (stage && solid) (stage.cover ||= new Path2D()).addPath(path)
 			}
 		}
 		for (const p of it.pieces) {
@@ -510,7 +514,8 @@ function paintModels(c, ops, z) {
 // The night's light on the buildings, painted back to front over the street lighting with the context in iso space.
 // The layer it is painted on is not dimmed and lies above the buildings, so with `cut` each block of buildings
 // first cuts away the light behind it (the streets', and the windows' of the blocks behind), then adds its own.
-export function lightBuildings(c, entries, view, night, cut) {
+// `holiday` turns on the landmarks' lights kept for bank holidays.
+export function lightBuildings(c, entries, view, night, cut, holiday = false) {
 	c.fillStyle = '#000'
 	for (const e of entries) {
 		if (e.u1 < view.u0 || e.u0 > view.u1 || e.v1 < view.v0 || e.v0 > view.v1) continue
@@ -530,7 +535,7 @@ export function lightBuildings(c, entries, view, night, cut) {
 		for (const stage of e.stages) {
 			c.globalCompositeOperation = 'lighter'
 			c.globalAlpha = night
-			for (const [colour, path] of stage.glow) {
+			for (const [colour, path] of holiday ? [...stage.glow, ...stage.holiday] : stage.glow) {
 				c.fillStyle = colour
 				c.fill(path)
 			}

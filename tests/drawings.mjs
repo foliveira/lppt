@@ -38,7 +38,12 @@ export function assertPaintable(d) {
 		for (const p of op.polys) assert.ok(p.length >= 4 && p.length % 2 === 0 && finite(p))
 		if (op.alpha !== undefined) assert.ok(op.alpha > 0 && op.alpha < 1)
 		if (op.glow) assert.match(op.glow, COLOUR)
-		if (op.stroke) {
+		if (op.holiday !== undefined) assert.ok(op.holiday === true && op.glow, 'only light is kept for holidays')
+		if (!op.fill && !op.stroke) {
+			// A light that shows only at night.
+			assert.ok(op.glow)
+			for (const p of op.polys) assert.ok(p.length >= 6)
+		} else if (op.stroke) {
 			assert.match(op.stroke, COLOUR)
 			assert.ok(op.width > 0)
 			assert.equal(op.fill, undefined)
