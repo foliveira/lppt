@@ -102,8 +102,9 @@ export const DESTINATIONS = { 33: 'RB', 34: 'AS', 35: 'PO', 36: 'CM', 37: 'LA', 
 // The stations the map names differently from the API.
 const MAP_NAMES = { 'Entre Campos': 'Entrecampos' }
 
-// A Metro train as app.js and carsOf (trains.js) need it: units of three cars, one or two of them coupled.
-export const KIND = { name: 'Metro', cars: 3, car: 16, coupled: true, tall: 3.5 }
+// A Metro train as app.js and carsOf (trains.js) need it: units of three cars, one or two of them coupled. A car is
+// 2.8 m wide. app.js paints it in its line's colour.
+export const KIND = { name: 'Metro', cars: 3, car: 16, coupled: true, tall: 3.5, wide: 2.8 }
 export const metroLength = (double) => (double ? 2 : 1) * KIND.cars * (KIND.car + 0.8)
 
 // ---------------------------------------------------------------- the lines on the map
@@ -295,5 +296,5 @@ export function metroTrains(plan, state, ms = Date.now()) {
 	return out
 }
 
-// The label a train is shown with.
-export const metroName = (train) => `Metro → ${train.to}`
+// The label a train is shown with: where it is going. Its line's colour says it is the Metro's.
+export const metroLabel = (train) => ({ letter: null, text: train.to })

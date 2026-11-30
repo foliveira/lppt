@@ -205,7 +205,7 @@
 			details[open] > summary::after {
 				content: '−';
 			}
-			summary span {
+			summary .count {
 				margin-left: auto;
 				margin-right: 8px;
 				font-weight: 400;
@@ -251,11 +251,37 @@
 				text-overflow: ellipsis;
 			}
 			#flights-empty,
-			#trains-note {
+			.note {
 				color: var(--soft);
 			}
-			#trains-note {
+			.note {
 				font-size: 12px;
+			}
+			/* The letters on the trains' labels, each in a white disc ringed in its kind's colour as on the map. */
+			#trains-key {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 4px 10px;
+				font-size: 12px;
+				color: var(--soft);
+			}
+			#trains-key[hidden] {
+				display: none;
+			}
+			#trains-key b {
+				display: inline-grid;
+				place-items: center;
+				width: 14px;
+				height: 14px;
+				margin-right: 4px;
+				border-radius: 50%;
+				box-sizing: border-box;
+				border: 2px solid var(--paint);
+				background: #fff;
+				color: var(--paint);
+				font-size: 8px;
+				line-height: 1;
+				vertical-align: -3px;
 			}
 			#credits,
 			#made-by {
@@ -421,52 +447,60 @@
 		<canvas id="over"></canvas>
 		<canvas id="live"></canvas>
 
-		<aside id="hud" aria-label="Airport and aircraft">
+		<aside id="hud" aria-label="Airport and aircraft" data-i18n="hud">
 			<section id="airport-page" class="page">
 				<header>
 					<img id="logo" src="/logo.svg" alt="" width="30" height="30" />
-					<h1>Live LPPT<small>Humberto Delgado Airport</small></h1>
-					<button id="labels" class="icon" type="button" aria-label="Show names" aria-pressed="false" title="Names (L)">
+					<h1>Live LPPT<small data-i18n="subtitle">Humberto Delgado Airport</small></h1>
+					<button id="labels" class="icon" type="button" aria-label="Show names" aria-pressed="false" title="Names (L)" data-i18n="labels">
 						<svg viewBox="0 0 16 16"><path d="M2.5 8.4V2.5h5.9l5.6 5.6-5.9 5.9z" /><circle cx="5.6" cy="5.6" r="0.9" /></svg>
 					</button>
-					<button id="collapse" class="icon" type="button" aria-label="Collapse panel" aria-expanded="true">
+					<button id="collapse" class="icon" type="button" aria-label="Collapse panel" aria-expanded="true" data-i18n="collapse">
 						<svg viewBox="0 0 16 16"><path d="M4 10l4-4 4 4" /></svg>
 					</button>
 				</header>
 				<div class="body">
-					<p id="intro">A small live model of Humberto Delgado Airport in Lisbon. The aircraft, the weather and the daylight are real. Click a plane to see where it is going.</p>
-					<input id="search" type="search" placeholder="Flight, callsign or registration" aria-label="Find a flight by callsign or registration" autocomplete="off" spellcheck="false" />
+					<p id="intro" data-i18n="intro">A small live model of Humberto Delgado Airport in Lisbon. The aircraft, the weather and the daylight are real. Click a plane to see where it is going.</p>
+					<input id="search" data-i18n="search" type="search" placeholder="Flight, callsign or registration" aria-label="Find a flight by callsign or registration" autocomplete="off" spellcheck="false" />
 					<dl class="facts">
-						<dt>Local time</dt>
+						<dt data-i18n="clock">Local time</dt>
 						<dd id="clock">–</dd>
-						<dt>Runway in use</dt>
+						<dt data-i18n="runway">Runway in use</dt>
 						<dd id="runway">–</dd>
-						<dt>Wind</dt>
+						<dt data-i18n="wind">Wind</dt>
 						<dd id="wind">–</dd>
-						<dt>Weather</dt>
+						<dt data-i18n="weather">Weather</dt>
 						<dd id="wx">–</dd>
-						<dt>In the air nearby</dt>
+						<dt data-i18n="inAir">In the air nearby</dt>
 						<dd id="count-air">–</dd>
-						<dt>On the ground</dt>
+						<dt data-i18n="onGround">On the ground</dt>
 						<dd id="count-ground">–</dd>
-						<dt>Trains on the map</dt>
-						<dd id="count-trains">–</dd>
-						<dt id="count-metro-label" hidden>Metro trains on the map</dt>
-						<dd id="count-metro" hidden>–</dd>
 					</dl>
-					<p id="trains-note">The trains are estimated from CP's timetables, not tracked live. They run to the usual pattern of each line, so a late or cancelled train still shows on time.</p>
 					<details open>
-						<summary>Aircraft <span id="flights-count"></span></summary>
+						<summary><span data-i18n="aircraft">Aircraft</span> <span id="flights-count" class="count"></span></summary>
 						<ul id="flights"></ul>
 						<p id="flights-empty" hidden>No aircraft in range right now.</p>
+					</details>
+					<!-- Shown once there are trains of either kind on the map. -->
+					<details id="trains-section" hidden>
+						<summary><span data-i18n="trainsTitle">Trains</span> <span id="trains-count" class="count"></span></summary>
+						<dl class="facts">
+							<dt id="count-trains-label" data-i18n="trains">CP and Fertagus</dt>
+							<dd id="count-trains">–</dd>
+							<dt id="count-metro-label" data-i18n="metro" hidden>Metro</dt>
+							<dd id="count-metro" hidden>–</dd>
+						</dl>
+						<p id="trains-key" hidden></p>
+						<p id="trains-note" class="note" data-i18n="trainsNote">CP and Fertagus trains are estimated from their timetables, not tracked live. They run to the usual pattern of each line, so a late or cancelled train still shows on time.</p>
+						<p id="metro-note" class="note" data-i18n="metroNote" hidden>The Metro's trains are placed from the waiting times the Metro gives every 15 seconds. Between two stations a train's place is an estimate.</p>
 					</details>
 					<details>
 						<summary>METAR</summary>
 						<p id="metar">–</p>
 					</details>
 					<details>
-						<summary>Acknowledgements</summary>
-						<div id="credits">
+						<summary data-i18n="acknowledgements">Acknowledgements</summary>
+						<div id="credits" data-i18n="credits">
 							<h3>Live data</h3>
 							<ul>
 								<li>Plane positions: <a href="https://adsb.fi" target="_blank" rel="noopener">adsb.fi</a> (for personal, non-commercial use), with <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a> (ODbL) as a backup. Both are fed by volunteers with radio receivers.</li>
@@ -497,17 +531,17 @@
 							<p>Not for navigation.</p>
 						</div>
 					</details>
-					<p id="made-by">Made by <a href="https://github.com/foliveira" target="_blank" rel="noopener">Fabio Oliveira</a>. The <a href="https://github.com/foliveira/lppt" target="_blank" rel="noopener">code is on GitHub</a> under the <a href="https://github.com/foliveira/lppt/blob/main/LICENSE" target="_blank" rel="noopener">EUPL 1.2</a>.</p>
+					<p id="made-by" data-i18n="madeBy">Made by <a href="https://github.com/foliveira" target="_blank" rel="noopener">Fabio Oliveira</a>. The <a href="https://github.com/foliveira/lppt" target="_blank" rel="noopener">code is on GitHub</a> under the <a href="https://github.com/foliveira/lppt/blob/main/LICENSE" target="_blank" rel="noopener">EUPL 1.2</a>.</p>
 				</div>
 			</section>
 
 			<section id="plane-page" class="page" hidden>
 				<header>
-					<button id="back" class="icon" type="button" aria-label="Back to the airport">
+					<button id="back" class="icon" type="button" aria-label="Back to the airport" data-i18n="back">
 						<svg viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" /></svg>
 					</button>
 					<h2 id="callsign"></h2>
-					<button id="follow" class="icon" type="button" aria-label="Follow this aircraft" aria-pressed="false" title="Follow">
+					<button id="follow" class="icon" type="button" aria-label="Follow this aircraft" aria-pressed="false" title="Follow" data-i18n="follow">
 						<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2" /><path d="M8 1.5v2.3M8 12.2v2.3M1.5 8h2.3M12.2 8h2.3" /></svg>
 					</button>
 				</header>
@@ -520,21 +554,21 @@
 					</div>
 					<p><span id="status"></span></p>
 					<dl class="facts">
-						<dt>Aircraft</dt>
+						<dt data-i18n="pType">Aircraft</dt>
 						<dd id="p-type"></dd>
-						<dt>Registration</dt>
+						<dt data-i18n="pReg">Registration</dt>
 						<dd id="p-reg"></dd>
-						<dt>Operator</dt>
+						<dt data-i18n="pOwner">Operator</dt>
 						<dd id="p-owner"></dd>
-						<dt>Altitude</dt>
+						<dt data-i18n="pAlt">Altitude</dt>
 						<dd id="p-alt"></dd>
-						<dt>Ground speed</dt>
+						<dt data-i18n="pGs">Ground speed</dt>
 						<dd id="p-gs"></dd>
-						<dt>Vertical speed</dt>
+						<dt data-i18n="pVs">Vertical speed</dt>
 						<dd id="p-vs"></dd>
-						<dt>Heading</dt>
+						<dt data-i18n="pHdg">Heading</dt>
 						<dd id="p-hdg"></dd>
-						<dt>Squawk</dt>
+						<dt data-i18n="pSquawk">Squawk</dt>
 						<dd id="p-squawk"></dd>
 					</dl>
 				</div>
@@ -543,7 +577,7 @@
 		</aside>
 
 		<div id="notice" role="status" hidden></div>
-		<div id="welcome" role="status" aria-label="Loading the map">
+		<div id="welcome" role="status" aria-label="Loading the map" data-i18n="welcome">
 			<img src="/logo.svg" alt="" width="132" height="132" fetchpriority="high" />
 			<p></p>
 		</div>

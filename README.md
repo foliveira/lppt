@@ -22,14 +22,18 @@ The idea comes from [TinySFO](https://tinysfo.com), but Live LPPT was built from
 - The airport's buildings in detail: the terminals with their glass, roof lights and roof plant, the jet bridges, the hangars with their doors, the car parks with parked cars, the cargo sheds, and the control tower.
 - Trees in the streets, parks and woods, and the footpaths in the parks.
 - Trains on the railways: CP's suburban, Intercidades, Alfa Pendular and regional trains, Fertagus, and freight. They are estimated from the timetables, not tracked live (see [The trains](#the-trains)).
-- The Metro's trains, as coloured bars along the Metro's lines, where the site has a key for the Metro's API. They are placed from the Metro's own waiting times (see [The Metro](#the-metro)).
+- The Metro's trains, in the colours of their lines, where the site has a key for the Metro's API. They are placed from the Metro's own waiting times (see [The Metro](#the-metro)).
 - Every station has a model of its kind. A railway halt has platforms with glass shelters. A railway station has platforms under canopies and a footbridge with lift towers. A Metro station under the ground shows its entrance, a stair behind a low parapet with the red M on a post. The Metro stations above the ground (Campo Grande, Senhor Roubado, Odivelas) are glazed halls under a vault. Gare do Oriente has its own drawing.
 
 The map starts without the names of places. The tag button in the panel, or the `L` key, shows the names of places, buildings and stations. The page remembers the choice. The planes' callsigns and the trains' labels are always shown, and so are the airfield's own signs: the runway's numbers, the taxiways' letters, and the numbers of the stands and gates.
 
+A train's label is a small tag in the colour of its kind, with a letter for the kind and the place it is going to: U for Urbano, F for Fertagus, A for Alfa Pendular, I for Intercidades, R for Regional and C for cargo. A freight train shows only its letter. The Trains section of the panel has the key to the letters, how many trains of each kind are on the map, and how their places are worked out. A Metro train's label is in its line's colour and shows only where the train is going.
+
+The page is in English. If the browser lists Portuguese before English among its languages, the page is in European Portuguese. The names on the map are the places' own names, in Portuguese, in both.
+
 Useful keys: `+` and `-` zoom, the arrow keys move the map, `0` goes back to the start view, `L` shows or hides the names, `Esc` closes the plane panel.
 
-Add `?sky=night` or `?sky=day` to the address to force night or day. Add `?cars=off` to hide the cars, `?trains=off` to hide the trains, or `?metro=off` to hide the Metro's trains. Add `?labels=on` to start with the names showing.
+Add `?sky=night` or `?sky=day` to the address to force night or day. Add `?cars=off` to hide the cars, `?trains=off` to hide the trains, or `?metro=off` to hide the Metro's trains. Add `?labels=on` to start with the names showing. Add `?lang=pt` or `?lang=en` to choose the language.
 
 ## Run it on your computer
 
@@ -72,6 +76,7 @@ Everything the browser needs is in `public/`. It draws on canvases and loads not
 | File | What it does |
 |---|---|
 | `app.js` | The map, the planes, the side panel, the mouse and keyboard |
+| `i18n.js` | The page's words in English and Portuguese, and which of the two to use |
 | `iso.js` | The angled view |
 | `terrain.js` | The height of the ground and its shading |
 | `buildings.js` | Buildings with walls, roofs and shadows |
@@ -147,7 +152,7 @@ On your computer, set `ML_KEY` and `ML_SECRET` in the environment, or in a file 
 
 The server asks the Metro once every 15 seconds while someone is watching. If the Metro fails, the server waits a minute before it asks again, and the page takes the Metro's trains off the map after 75 seconds without news.
 
-The trains run along the Metro tracks of the map. They are drawn flat, as bars in the colour of their line, because they are under the ground. At the end of a line only the next train to leave is shown. The ones waiting behind it are in sidings, and the API says nothing about those.
+The trains run along the Metro tracks of the map. Close up they are drawn like the trains above the ground, as cars with windows and a shadow, in the colour of their line. They run under the ground, so no building hides them. From further away each car is a short bar in the line's colour. At the end of a line only the next train to leave is shown. The ones waiting behind it are in sidings, and the API says nothing about those.
 
 ### The map
 

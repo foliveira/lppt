@@ -281,20 +281,21 @@ export function along(line, x, y) {
 // ---------------------------------------------------------------- the lines and their timetables
 
 // The kinds of train: how they look (app.js draws them from this), how long and how fast they are, and how long
-// they wait at a stop. Lengths in metres, speeds in km/h.
+// they wait at a stop. Lengths in metres, speeds in km/h. `letter` is the kind's mark on the trains' labels; the
+// names are the operators' own, the same in English and Portuguese, but for freight, which app.js names itself.
 export const KINDS = {
 	// CP's suburban units (series 2300 and 2400): four cars, often two units coupled at the busy hours.
-	urbano: { name: 'Urbano', cars: 4, car: 25, coupled: true, kmh: 90, dwell: 40, body: '#eef0ef', band: '#2d3a42', stripe: '#3f9b4a', tall: 4.1 },
+	urbano: { name: 'Urbano', letter: 'U', cars: 4, car: 25, coupled: true, kmh: 90, dwell: 40, body: '#eef0ef', band: '#2d3a42', stripe: '#3f9b4a', tall: 4.1 },
 	// Fertagus's double-deck units, white and blue.
-	fertagus: { name: 'Fertagus', cars: 4, car: 25.5, coupled: true, kmh: 90, dwell: 40, body: '#f2f3f4', band: '#24427a', stripe: '#2f6fbf', tall: 4.6 },
+	fertagus: { name: 'Fertagus', letter: 'F', cars: 4, car: 25.5, coupled: true, kmh: 90, dwell: 40, body: '#f2f3f4', band: '#24427a', stripe: '#2f6fbf', tall: 4.6 },
 	// Alfa Pendular: six tilting cars, silver with a dark band of windows.
-	alfa: { name: 'Alfa Pendular', cars: 6, car: 26, kmh: 120, dwell: 120, body: '#dfe2e4', band: '#33383d', stripe: '#c8452f', tall: 4 },
+	alfa: { name: 'Alfa Pendular', letter: 'A', cars: 6, car: 26, kmh: 120, dwell: 120, body: '#dfe2e4', band: '#33383d', stripe: '#c8452f', tall: 4 },
 	// Intercidades: an electric locomotive and stainless steel coaches.
-	ic: { name: 'Intercidades', cars: 5, car: 26.4, loco: { len: 19, body: '#c8452f' }, kmh: 110, dwell: 120, body: '#c9cdd0', band: '#4a5258', stripe: '#c8452f', tall: 4 },
+	ic: { name: 'Intercidades', letter: 'I', cars: 5, car: 26.4, loco: { len: 19, body: '#c8452f' }, kmh: 110, dwell: 120, body: '#c9cdd0', band: '#4a5258', stripe: '#c8452f', tall: 4 },
 	// Regional trains on the Linha do Norte.
-	regional: { name: 'Regional', cars: 3, car: 26, kmh: 100, dwell: 60, body: '#ebe7dc', band: '#3a3f44', stripe: '#e07a2c', tall: 4 },
+	regional: { name: 'Regional', letter: 'R', cars: 3, car: 26, kmh: 100, dwell: 60, body: '#ebe7dc', band: '#3a3f44', stripe: '#e07a2c', tall: 4 },
 	// Freight, to and from the terminal at Bobadela: a locomotive and container wagons.
-	freight: { name: 'Freight', cars: 16, car: 19.6, loco: { len: 21, body: '#4c6e8c' }, kmh: 60, dwell: 0, body: '#6d6a66', band: null, stripe: null, tall: 3.9, wagons: true },
+	freight: { name: 'Freight', letter: 'C', cars: 16, car: 19.6, loco: { len: 21, body: '#4c6e8c' }, kmh: 60, dwell: 0, body: '#6d6a66', band: null, stripe: null, tall: 3.9, wagons: true },
 }
 
 // Where trains come onto the map and leave it, named for where the track goes next: the off-map ends of the tracks
@@ -569,8 +570,9 @@ export function trainsAt(plan, ms) {
 	return out
 }
 
-// The label a train is shown with: what kind of train it is and where it is going.
-export const trainName = (train) => (train.line.kind === 'freight' ? 'Freight train' : `${train.kind.name} → ${train.to}`)
+// The label a train is shown with: the letter of its kind, and where it is going. A freight train has only its
+// letter: where it is bound means nothing to anyone looking.
+export const trainLabel = (train) => ({ letter: train.kind.letter, text: train.line.kind === 'freight' ? '' : train.to })
 
 // Where each car of a train is: for each, its front and back on the map, its length and its place in the train
 // (`n`, from 0 at the head), from the head backwards.

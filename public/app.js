@@ -20,9 +20,14 @@ import { plantTrees, prepareTrees, drawTrees, drawTreeDots, NEAR } from './trees
 import { busyness, buildNetwork, createTraffic, locate, coveredBy, isHidden } from './cars.js'
 import { isGroundVehicle, vehicleKind, KINDS } from './vehicles.js'
 import { placeStations } from './stations.js'
-import { planTrains, trainsAt, carsOf, pointAt, inTunnel, trainName } from './trains.js'
-import { planMetro, metroState, readMetro, metroTrains, metroName } from './metro.js'
+import { planTrains, trainsAt, carsOf, pointAt, inTunnel, trainLabel, KINDS as TRAIN_KINDS } from './trains.js'
+import { planMetro, metroState, readMetro, metroTrains, metroLabel, KIND as METRO } from './metro.js'
 import { setTerrain, elevation, warp, unwarp, densify, groundPath, hillshade, UP, highest } from './terrain.js'
+import { t, locale, translatePage } from './i18n.js'
+
+// The panel is written in English; in Portuguese it is translated before the map is shown (the welcome screen
+// covers it until then).
+translatePage(document)
 
 const $ = (id) => document.getElementById(id)
 const params = new URLSearchParams(location.search)
@@ -784,7 +789,9 @@ function updateNight() {
 	dirty = true
 }
 
-const compass = (deg) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(deg / 45) % 8]
+const POINTS = t('compass').split(' ')
+const compass = (deg) => POINTS[Math.round(deg / 45) % 8]
+const SKY = ['FEW', 'SCT', 'BKN', 'OVC']
 
 function applyWeather(data) {
 	try {
@@ -792,15 +799,14 @@ function applyWeather(data) {
 		weather = data
 		const calm = !weather.wspd
 		const variable = typeof weather.wdir !== 'number'
-		$('wind').textContent = calm ? 'Calm' : `${variable ? 'Variable' : `${String(weather.wdir).padStart(3, '0')}° ${compass(weather.wdir)}`} · ${weather.wspd} kt${weather.wgst ? `, gusts ${weather.wgst}` : ''}`
-		const sky = { FEW: 'Few clouds', SCT: 'Scattered clouds', BKN: 'Broken clouds', OVC: 'Overcast' }
-		const top = (weather.clouds || []).reduce((best, c) => (['FEW', 'SCT', 'BKN', 'OVC'].indexOf(c.cover) > ['FEW', 'SCT', 'BKN', 'OVC'].indexOf(best) ? c.cover : best), '')
-		$('wx').textContent = `${Math.round(weather.temp)}°C · ${weather.wx || sky[top] || 'Clear'} · ${weather.qnh} hPa`
+		$('wind').textContent = calm ? t('calm') : `${variable ? t('variable') : `${String(weather.wdir).padStart(3, '0')}° ${compass(weather.wdir)}`} · ${weather.wspd} kt${weather.wgst ? t('gusts', { n: weather.wgst }) : ''}`
+		const top = (weather.clouds || []).reduce((best, c) => (SKY.indexOf(c.cover) > SKY.indexOf(best) ? c.cover : best), '')
+		$('wx').textContent = `${Math.round(weather.temp)}°C · ${weather.wx || (top ? t(top) : t('clear'))} · ${weather.qnh} hPa`
 		$('metar').textContent = weather.raw
 		setClouds()
 		updateRunwayInUse()
 	} catch {
-		$('wx').textContent = 'Unavailable'
+		$('wx').textContent = t('unavailable')
 	}
 }
 
@@ -1080,9 +1086,38 @@ const at0 = {}
 const at1 = {}
 
 function startTrains(cover) {
-	if (params.get('trains') === 'off' || !map.rail) return
+	if (params.get('trains') === 'off' || !map.rail) {
+		for (const id of ['count-trains-label', 'count-trains', 'trains-note']) $(id).hidden = true
+		return
+	}
 	rails = planTrains(map)
 	trainCover = cover
+	showTrainKey()
+	$('trains-section').hidden = false
+}
+
+// The number of trains of both kinds, beside the title of the panel's section on the trains.
+function countTrains() {
+	$('trains-count').textContent = String(Math.max(0, trainCount) + Math.max(0, metroCount))
+}
+
+// The key to the letters on the trains' labels, in the panel, for the kinds of train the map has.
+function showTrainKey() {
+	const running = new Set(rails.lines.map((l) => l.line.kind))
+	const key = $('trains-key')
+	key.replaceChildren(
+		...Object.entries(TRAIN_KINDS)
+			.filter(([id]) => running.has(id))
+			.map(([id, kind]) => {
+				const item = document.createElement('span')
+				const letter = document.createElement('b')
+				letter.textContent = kind.letter
+				letter.style.setProperty('--paint', LABEL_PAINT[id] || '#4a5661')
+				item.append(letter, id === 'freight' ? t('freight') : kind.name)
+				return item
+			}),
+	)
+	key.hidden = !running.size
 }
 
 // Whether the point s metres along a way is behind a building, worked out every 5 m along it when first asked.
@@ -1105,12 +1140,9 @@ function drawTrains(c) {
 	if (trains.length !== trainCount) {
 		trainCount = trains.length
 		$('count-trains').textContent = String(trains.length)
+		countTrains()
 	}
-	const z = cam.z
 	const view = worldView()
-	const [ma, mb, mc, md] = M
-	const dark = night * 0.7
-	const lit = night > 0.35
 	const parts = []
 	for (const train of trains) {
 		let head = null
@@ -1124,96 +1156,114 @@ function drawTrains(c) {
 			if (x < view.x0 - 40 || x > view.x1 + 40 || y < view.y0 - 40 || y > view.y1 + 40 || !onIsland(x, y)) continue
 			const len = Math.hypot(at0.x - at1.x, at0.y - at1.y)
 			if (len < 1) continue
-			parts.push({ train, part, x, y, ux: (at0.x - at1.x) / len, uy: (at0.y - at1.y) / len, len })
+			parts.push({ train, part, look: train.kind, x, y, ux: (at0.x - at1.x) / len, uy: (at0.y - at1.y) / len, len })
 			if (!head) head = parts.at(-1)
 		}
 		if (head) {
 			const [sx, sy] = toScreen(head.x, head.y, train.kind.tall + 2)
-			trainLabels.push({ sx, sy, text: trainName(train), paint: LABEL_PAINT[train.line.kind] || '#4a5661' })
+			trainLabels.push({ sx, sy, ...trainLabel(train), paint: LABEL_PAINT[train.line.kind] || '#4a5661' })
 		}
 	}
 	// The farthest first, so that nearer cars cover them.
 	parts.sort((a, b) => isoV(a.x, a.y) - isoV(b.x, b.y))
-	for (const { train, part, x, y, ux, uy, len } of parts) {
-		const kind = train.kind
-		const [sx, sy] = toScreen(x, y)
-		const fx = (ma * ux + mc * uy) * z
-		const fy = (mb * ux + md * uy) * z
-		const rx = (-ma * uy + mc * ux) * z
-		const ry = (-mb * uy + md * ux) * z
-		const h = len / 2
-		const w = TRAIN_WIDTH / 2
-		const body = part.loco ? kind.loco.body : kind.body
-		if (len * z < 6) {
-			// From far away a car is a short thick line in its colour; at night a line of lit windows.
-			c.strokeStyle = lit && !kind.wagons ? '#f4d79a' : shade(body, 0.1, dark)
-			c.lineWidth = Math.max(1.4, TRAIN_WIDTH * z)
-			c.lineCap = 'butt'
-			c.beginPath()
-			c.moveTo(sx - fx * h, sy - fy * h)
-			c.lineTo(sx + fx * h, sy + fy * h)
-			c.stroke()
-			continue
-		}
-		const up = LIFT * z
-		// The shadow, a little to the east, as every shadow on the map.
-		const ox = (ma * SHADOW[0] + mc * SHADOW[1]) * z * kind.tall
-		const oy = (mb * SHADOW[0] + md * SHADOW[1]) * z * kind.tall
-		c.fillStyle = `rgb(40 30 24 / ${0.22 * (1 - night)})`
+	for (const item of parts) drawRailCar(c, item, night * 0.7, night > 0.35)
+}
+
+// One car of a train, `len` metres long, with its middle at (x, y) and its front towards (ux, uy). From far away it
+// is a short thick line in its colour, at night a line of lit windows. Close up it is boxes with a shadow, like the
+// cars on the roads. `look` is the kind of train (trains.js), or a Metro train in its line's colour.
+function drawRailCar(c, { train, part, look, x, y, ux, uy, len }, dark, lit) {
+	const z = cam.z
+	const [ma, mb, mc, md] = M
+	const [sx, sy] = toScreen(x, y)
+	const fx = (ma * ux + mc * uy) * z
+	const fy = (mb * ux + md * uy) * z
+	const rx = (-ma * uy + mc * ux) * z
+	const ry = (-mb * uy + md * ux) * z
+	const h = len / 2
+	const w = (look.wide || TRAIN_WIDTH) / 2
+	const body = part.loco ? look.loco.body : look.body
+	if (len * z < 6) {
+		c.strokeStyle = lit && !look.wagons ? '#f4d79a' : shade(body, 0.1, dark)
+		c.lineWidth = Math.max(1.4, 2 * w * z)
+		c.lineCap = 'butt'
 		c.beginPath()
-		for (let i = 0; i <= 4; i++) {
-			const px = sx + (ox * i) / 4
-			const py = sy + (oy * i) / 4
-			c.moveTo(px - fx * h + rx * w, py - fy * h + ry * w)
-			c.lineTo(px + fx * h + rx * w, py + fy * h + ry * w)
-			c.lineTo(px + fx * h - rx * w, py + fy * h - ry * w)
-			c.lineTo(px - fx * h - rx * w, py - fy * h - ry * w)
+		c.moveTo(sx - fx * h, sy - fy * h)
+		c.lineTo(sx + fx * h, sy + fy * h)
+		c.stroke()
+		return
+	}
+	const up = LIFT * z
+	// The shadow, a little to the east, as every shadow on the map.
+	const ox = (ma * SHADOW[0] + mc * SHADOW[1]) * z * look.tall
+	const oy = (mb * SHADOW[0] + md * SHADOW[1]) * z * look.tall
+	c.fillStyle = `rgb(40 30 24 / ${0.22 * (1 - night)})`
+	c.beginPath()
+	for (let i = 0; i <= 4; i++) {
+		const px = sx + (ox * i) / 4
+		const py = sy + (oy * i) / 4
+		c.moveTo(px - fx * h + rx * w, py - fy * h + ry * w)
+		c.lineTo(px + fx * h + rx * w, py + fy * h + ry * w)
+		c.lineTo(px + fx * h - rx * w, py + fy * h - ry * w)
+		c.lineTo(px - fx * h - rx * w, py - fy * h - ry * w)
+	}
+	c.fill()
+	const box = boxes(c, { sx, sy, fx, fy, rx, ry, up, ux, uy }, dark)
+	const windows = lit ? '#f4d79a' : null
+	// The bogies and the frame under the body, dark.
+	box(-h + 0.6, h - 0.6, w * 0.8, 0, 1.1, '#3a3d40')
+	if (look.wagons && !part.loco) {
+		// A container wagon: the flat frame, and one long container or two short ones.
+		// Chosen by the wagon's place in its train, so that a wagon keeps its containers as the train moves.
+		const n = part.n + train.seed
+		const colour = CONTAINERS[(n * 7 + train.dir * 3) % CONTAINERS.length]
+		box(-h, h, w * 0.92, 1.1, 1.4, '#55595d')
+		if ((n + train.dir) % 3) box(-h + 0.4, h - 0.4, w * 0.86, 1.4, look.tall, colour)
+		else {
+			box(-h + 0.4, -0.3, w * 0.86, 1.4, look.tall, colour)
+			box(0.3, h - 0.4, w * 0.86, 1.4, look.tall, CONTAINERS[(n * 3 + 1) % CONTAINERS.length])
 		}
-		c.fill()
-		const box = boxes(c, { sx, sy, fx, fy, rx, ry, up, ux, uy }, dark)
-		const windows = lit ? '#f4d79a' : null
-		// The bogies and the frame under the body, dark.
-		box(-h + 0.6, h - 0.6, w * 0.8, 0, 1.1, '#3a3d40')
-		if (kind.wagons && !part.loco) {
-			// A container wagon: the flat frame, and one long container or two short ones.
-			// Chosen by the wagon's place in its train, so that a wagon keeps its containers as the train moves.
-			const n = part.n + train.seed
-			const colour = CONTAINERS[(n * 7 + train.dir * 3) % CONTAINERS.length]
-			box(-h, h, w * 0.92, 1.1, 1.4, '#55595d')
-			if ((n + train.dir) % 3) box(-h + 0.4, h - 0.4, w * 0.86, 1.4, kind.tall, colour)
-			else {
-				box(-h + 0.4, -0.3, w * 0.86, 1.4, kind.tall, colour)
-				box(0.3, h - 0.4, w * 0.86, 1.4, kind.tall, CONTAINERS[(n * 3 + 1) % CONTAINERS.length])
-			}
-			continue
-		}
-		if (part.loco) {
-			// A locomotive: its body with the cab's windows across the end it is heading towards.
-			box(-h, h, w, 1.1, kind.tall, body, { band: [2.5, 3.3], bandColour: windows, roof: '#5f6468' })
-			continue
-		}
-		// A coach or a unit's car: the body, the band of windows along it and the line's stripe under them.
-		box(-h, h, w, 1.1, kind.tall, body, { band: [2.1, 3.1], bandColour: windows || shade(kind.band || GLASS, 0.15, dark), stripe: kind.stripe && [1.4, 1.75, kind.stripe], sidesOnly: !part.cab, roof: '#b9bec2' })
-		if (part.cab && lit) {
-			// The lamps at the cab's end facing the viewer.
-			const ahead = ux * VIEWER[0] + uy * VIEWER[1] > 0 ? 1 : -1
-			const r = Math.max(0.7, 0.25 * z)
-			c.fillStyle = ahead > 0 ? '#fff3cf' : '#ff4a38'
-			for (const side of [-0.6, 0.6]) c.fillRect(sx + fx * h * ahead + rx * w * side - r, sy + fy * h * ahead + ry * w * side - 1.6 * up - r, 2 * r, 2 * r)
-		}
+		return
+	}
+	if (part.loco) {
+		// A locomotive: its body with the cab's windows across the end it is heading towards.
+		box(-h, h, w, 1.1, look.tall, body, { band: [2.5, 3.3], bandColour: windows, roof: '#5f6468' })
+		return
+	}
+	// A coach or a unit's car: the body, the band of windows along it and the line's stripe under them.
+	box(-h, h, w, 1.1, look.tall, body, { band: [2.1, 3.1], bandColour: windows || shade(look.band || GLASS, 0.15, dark), stripe: look.stripe && [1.4, 1.75, look.stripe], sidesOnly: !part.cab, roof: look.roof || '#b9bec2' })
+	if (part.cab && lit) {
+		// The lamps at the cab's end facing the viewer.
+		const ahead = ux * VIEWER[0] + uy * VIEWER[1] > 0 ? 1 : -1
+		const r = Math.max(0.7, 0.25 * z)
+		c.fillStyle = ahead > 0 ? '#fff3cf' : '#ff4a38'
+		for (const side of [-0.6, 0.6]) c.fillRect(sx + fx * h * ahead + rx * w * side - r, sy + fy * h * ahead + ry * w * side - 1.6 * up - r, 2 * r, 2 * r)
 	}
 }
 
 // ---------------------------------------------------------------- the Metro
 
 // The Metro's trains are placed from the Metro's own waiting times (metro.js), which the server passes on every
-// fifteen seconds. They run under the ground, so they are not drawn as the trains above it are, with walls and a
-// shadow: each car is a flat bar in its line's colour along the Metro's dashed line, seen through whatever stands
-// over it.
+// fifteen seconds. Close up they are drawn as the trains above the ground are, in their line's colour. They run
+// under the ground, so nothing hides them: they are seen through whatever stands over their tunnels. From further
+// out each car is a flat bar in its line's colour along the Metro's dashed line.
 let metro = null
 const metroLive = metroState()
 const metroShown = new Map() // for each train, the way it was last drawn on and how far along
 let metroCount = -1
+// Each line's trains as drawRailCar paints them: the body in the line's colour, and the roof a paler shade of it, so
+// that from above the cars still stand apart from each other.
+const metroLooks = new Map()
+function metroLook(line) {
+	let look = metroLooks.get(line)
+	if (!look) {
+		const n = parseInt(line.colour.slice(1), 16)
+		const pale = (v) => Math.round(v + (255 - v) * 0.4)
+		const roof = '#' + [n >> 16, (n >> 8) & 255, n & 255].map((v) => pale(v).toString(16).padStart(2, '0')).join('')
+		metroLooks.set(line, (look = { ...METRO, body: line.colour, roof, band: '#2d3a42' }))
+	}
+	return look
+}
 
 function startMetro() {
 	if (params.get('metro') === 'off' || !map.metro?.length) return
@@ -1229,7 +1279,7 @@ function drawMetro(c, dt) {
 	const z = cam.z
 	const view = worldView()
 	const [ma, mb, mc, md] = M
-	const bars = []
+	const cars = []
 	let count = 0
 	for (const train of trains) {
 		// A new answer can put a train a little ahead of or behind where it was drawn. It closes on its new place
@@ -1249,24 +1299,31 @@ function drawMetro(c, dt) {
 			if (x < view.x0 - 40 || x > view.x1 + 40 || y < view.y0 - 40 || y > view.y1 + 40) continue
 			const len = Math.hypot(at0.x - at1.x, at0.y - at1.y)
 			if (len < 1) continue
-			bars.push({ train, x, y, ux: (at0.x - at1.x) / len, uy: (at0.y - at1.y) / len, len })
+			cars.push({ train, part, look: metroLook(train.line), x, y, ux: (at0.x - at1.x) / len, uy: (at0.y - at1.y) / len, len })
 		}
 		if (!head) continue
 		count++
-		const [sx, sy] = toScreen(head.x, head.y, 3)
-		trainLabels.push({ sx, sy, text: metroName(train), paint: train.line.paint })
+		const [sx, sy] = toScreen(head.x, head.y, METRO.tall + 2)
+		trainLabels.push({ sx, sy, ...metroLabel(train), paint: train.line.paint })
 	}
 	for (const [id, shown] of metroShown) if (shown.seen !== lastFrame) metroShown.delete(id)
 	if (count !== metroCount) {
 		metroCount = count
 		$('count-metro').textContent = String(count)
-		$('count-metro').hidden = $('count-metro-label').hidden = false
+		for (const id of ['count-metro-label', 'count-metro', 'metro-note', 'trains-section']) $(id).hidden = false
+		countTrains()
+	}
+	if (METRO.car * z >= 6) {
+		// Close enough for a car to be seen as one: drawn as the trains above the ground are, the farthest first.
+		cars.sort((a, b) => isoV(a.x, a.y) - isoV(b.x, b.y))
+		for (const car of cars) drawRailCar(c, car, night * 0.7, night > 0.35)
+		return
 	}
 	const width = Math.max(2.2, 3.2 * z)
 	c.lineCap = 'butt'
 	c.globalAlpha = 0.9
 	for (const pass of [0, 1]) {
-		for (const { train, x, y, ux, uy, len } of bars) {
+		for (const { train, x, y, ux, uy, len } of cars) {
 			const [sx, sy] = toScreen(x, y)
 			const fx = ((ma * ux + mc * uy) * z * len) / 2
 			const fy = ((mb * ux + md * uy) * z * len) / 2
@@ -1282,20 +1339,39 @@ function drawMetro(c, dt) {
 	c.globalAlpha = 1
 }
 
-// The trains' names, on #live, above everything. They are always shown, like the aircraft's callsigns.
+// The trains' labels, on #live, above everything. They are always shown, like the aircraft's callsigns: a small
+// pill in the colour of the train's kind or of its Metro line, with the kind's letter in a white disc (a Metro train
+// has none) and where the train is going.
+const LABEL_FONT = '600 10px system-ui, sans-serif'
+const LETTER_FONT = '700 8px system-ui, sans-serif'
 function drawTrainLabels(c) {
-	c.font = '600 11px system-ui, sans-serif'
 	c.textBaseline = 'middle'
-	c.textAlign = 'left'
 	for (const l of trainLabels) {
 		if (l.sx < -200 || l.sx > W + 20 || l.sy < -20 || l.sy > H + 20) continue
-		const w = c.measureText(l.text).width + 10
+		c.font = LABEL_FONT
+		const x = l.sx + 4
+		const y = l.sy - 7
+		const textX = x + (l.letter ? 15 : 6)
+		const w = l.text ? textX - x + c.measureText(l.text).width + 6 : 14
 		c.fillStyle = l.paint
 		c.beginPath()
-		c.roundRect(l.sx + 4, l.sy - 16, w, 16, 8)
+		c.roundRect(x, y - 7, w, 14, 7)
 		c.fill()
-		c.fillStyle = '#fff'
-		c.fillText(l.text, l.sx + 9, l.sy - 7.5)
+		if (l.text) {
+			c.textAlign = 'left'
+			c.fillStyle = '#fff'
+			c.fillText(l.text, textX, y + 0.5)
+		}
+		if (l.letter) {
+			c.fillStyle = '#fff'
+			c.beginPath()
+			c.arc(x + 7, y, 5, 0, Math.PI * 2)
+			c.fill()
+			c.font = LETTER_FONT
+			c.textAlign = 'center'
+			c.fillStyle = l.paint
+			c.fillText(l.letter, x + 7, y + 0.5)
+		}
 	}
 }
 
@@ -1318,7 +1394,7 @@ function applyAircraft(data) {
 	try {
 		if (!data || !Array.isArray(data.ac)) throw new Error('no aircraft')
 		feedOk = !data.stale
-		feedNote = 'The aircraft feed is not answering this server. Positions shown are old.'
+		feedNote = t('feedStale')
 		if (data.source) $('p-source').textContent = data.source
 		const offset = data.now - Date.now()
 		clockOffset = clockOffset === null ? offset : clockOffset * 0.8 + offset * 0.2
@@ -1369,7 +1445,7 @@ function applyAircraft(data) {
 		updateLists()
 	} catch {
 		feedOk = false
-		feedNote = 'The live aircraft feed is not answering. Retrying.'
+		feedNote = t('feedDown')
 	}
 	const notice = $('notice')
 	notice.hidden = feedOk
@@ -1514,35 +1590,41 @@ function linedUp(p) {
 	return null
 }
 
+// What an aircraft is doing, in words (`text`, and `short` for the list, where the runway is only its number), with
+// the phase it is in and the runway direction it is using, if any.
 function status(p) {
+	const say = (key, phase, vars = {}) => ({ text: t(key, vars), short: t(key, vars), phase })
+	const onRunway = (key, phase, dir) => {
+		const name = map.runway.names[dir]
+		return { text: t(key, { rwy: t('runway', { name }) }), short: t(key, { rwy: name }), phase }
+	}
 	const r = alongRunway(p.x, p.y)
 	const paved = r.along > -120 && r.along < r.len + 620 && Math.abs(r.across) < 32
 	if (p.ground) {
 		if (paved) {
 			const dir = linedUp(p)
-			if (p.gs > 40 && dir !== null) return { text: `${p.wasAirborne ? 'Landed on' : 'Taking off from'} runway ${map.runway.names[dir]}`, phase: 'runway' }
-			return { text: 'On the runway', phase: 'runway' }
+			if (p.gs > 40 && dir !== null) return onRunway(p.wasAirborne ? 'landed' : 'takingOff', 'runway', dir)
+			return say('onRunway', 'runway')
 		}
 		const taxiway = nearestTaxiway(p.x, p.y)
 		if (p.gs < 1.5) {
 			const stand = nearestStand(p.x, p.y)
-			if (stand) return { text: `Parked at stand ${stand.ref}`, phase: 'parked' }
-			return taxiway ? { text: `Holding on ${taxiway}`, phase: 'taxi' } : { text: 'Parked', phase: 'parked' }
+			if (stand) return say('parkedAt', 'parked', { stand: stand.ref })
+			return taxiway ? say('holding', 'taxi', { taxiway }) : say('parked', 'parked')
 		}
-		return { text: taxiway ? `Taxiing on ${taxiway}` : 'Taxiing', phase: 'taxi' }
+		return taxiway ? say('taxiingOn', 'taxi', { taxiway }) : say('taxiing', 'taxi')
 	}
 	const dir = linedUp(p)
 	if (dir !== null && p.alt < 5000 && Math.abs(r.across) < 500 + Math.abs(r.along) * 0.08) {
-		const name = map.runway.names[dir]
 		// Runway 02 is landed on from the south, so an arrival for it is south of the far end and still descending.
 		const before = dir === 0 ? r.along < r.len * 0.5 : r.along > r.len * 0.5
-		if (p.wasOnGround) return { text: `Departing from runway ${name}`, phase: 'departing', dir }
-		if ((p.vs ?? 0) < 150 && before) return { text: `On final for runway ${name}`, phase: 'arriving', dir }
-		if ((p.vs ?? 0) > 150) return { text: `Departing from runway ${name}`, phase: 'departing', dir }
+		if (p.wasOnGround) return { ...onRunway('departing', 'departing', dir), dir }
+		if ((p.vs ?? 0) < 150 && before) return { ...onRunway('final', 'arriving', dir), dir }
+		if ((p.vs ?? 0) > 150) return { ...onRunway('departing', 'departing', dir), dir }
 	}
-	if ((p.vs ?? 0) > 400) return { text: 'Climbing', phase: 'air' }
-	if ((p.vs ?? 0) < -400) return { text: 'Descending', phase: 'air' }
-	return { text: 'Passing over', phase: 'air' }
+	if ((p.vs ?? 0) > 400) return say('climbing', 'air')
+	if ((p.vs ?? 0) < -400) return say('descending', 'air')
+	return say('passing', 'air')
 }
 
 // The runway in use: what the traffic is doing when there is any to see, the wind otherwise.
@@ -1557,7 +1639,7 @@ function updateRunwayInUse() {
 	}
 	let text = '02 / 20'
 	if (seenDirection && seenDirection.dir !== null && Date.now() - seenDirection.at < 20 * 60000) text = map.runway.names[seenDirection.dir]
-	else if (weather && typeof weather.wdir === 'number' && weather.wspd > 2) text = `${map.runway.names[Math.cos((weather.wdir - map.runway.bearing) * rad) >= 0 ? 0 : 1]} (by the wind)`
+	else if (weather && typeof weather.wdir === 'number' && weather.wspd > 2) text = t('byWind', { rwy: map.runway.names[Math.cos((weather.wdir - map.runway.bearing) * rad) >= 0 ? 0 : 1] })
 	$('runway').textContent = text
 }
 
@@ -1565,7 +1647,7 @@ function updateRunwayInUse() {
 
 const screenPos = new Map()
 // An aircraft that sends no callsign is shown as such; its registration is in the panel.
-const name = (p) => p.callsign || 'No Callsign'
+const name = (p) => p.callsign || t('noCallsign')
 
 // Pixels per metre for an aircraft. In the air it grows a little with height, as if nearer the eye; `inAir` false
 // gives the size of its shadow on the ground.
@@ -1738,7 +1820,8 @@ function drawLive(time) {
 
 // ---------------------------------------------------------------- panel
 
-const feet = (p) => (p.ground ? 'On the ground' : `${Math.round(p.alt / 25) * 25} ft`.replace(/\B(?=(\d{3})+(?!\d))/g, ','))
+const number = new Intl.NumberFormat(locale)
+const feet = (p) => (p.ground ? t('onGround') : `${number.format(Math.round(p.alt / 25) * 25)} ft`)
 
 function select(hex) {
 	selected = hex && planes.has(hex) ? hex : null
@@ -1782,16 +1865,16 @@ function updatePlanePanel() {
 		$('to-name').textContent = route.destination?.city || ''
 	}
 	$('status').textContent = status(p).text
-	$('p-type').textContent = d.aircraft?.type ? `${d.aircraft.manufacturer || ''} ${d.aircraft.type}`.trim() : p.desc || p.type || 'Unknown'
+	$('p-type').textContent = d.aircraft?.type ? `${d.aircraft.manufacturer || ''} ${d.aircraft.type}`.trim() : p.desc || p.type || t('unknown')
 	$('p-reg').textContent = p.reg || d.aircraft?.reg || '–'
 	$('p-owner').textContent = d.aircraft?.owner || '–'
 	$('p-alt').textContent = feet(p)
 	$('p-gs').textContent = `${Math.round(p.gs)} kt`
-	$('p-vs').textContent = p.ground || p.vs == null ? '–' : `${p.vs > 0 ? '+' : ''}${Math.round(p.vs / 50) * 50} ft/min`
+	$('p-vs').textContent = p.ground || p.vs == null ? '–' : `${p.vs > 0 ? '+' : ''}${number.format(Math.round(p.vs / 50) * 50)} ft/min`
 	$('p-hdg').textContent = `${String(Math.round(p.hdg) % 360).padStart(3, '0')}°`
 	$('p-squawk').textContent = p.squawk || '–'
 	const age = Math.max(0, Math.round((Date.now() + (clockOffset || 0) - p.samples.at(-1).t) / 1000))
-	$('p-fresh').textContent = age < 8 ? 'Live' : `Last heard ${age} s ago`
+	$('p-fresh').textContent = age < 8 ? t('live') : t('lastHeard', { n: age })
 }
 
 function updateLists() {
@@ -1807,7 +1890,7 @@ function updateLists() {
 		.sort((a, b) => order[a.s.phase] - order[b.s.phase] || name(a.p).localeCompare(name(b.p)))
 	$('flights-count').textContent = rows.length ? String(rows.length) : ''
 	$('flights-empty').hidden = rows.length > 0
-	$('flights-empty').textContent = query ? `Nothing in range matches "${query}".` : 'No aircraft in range right now.'
+	$('flights-empty').textContent = query ? t('noMatch', { q: query }) : t('noAircraft')
 	const ul = $('flights')
 	ul.replaceChildren(
 		...rows.slice(0, 80).map(({ p, s }) => {
@@ -1820,7 +1903,7 @@ function updateLists() {
 			const type = document.createElement('span')
 			type.textContent = p.type || ''
 			const what = document.createElement('span')
-			what.textContent = s.text.replace('runway ', '')
+			what.textContent = s.short
 			button.append(b, type, what)
 			li.append(button)
 			return li
@@ -2023,7 +2106,7 @@ function connect() {
 
 // ---------------------------------------------------------------- loop
 
-const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Lisbon', hour: '2-digit', minute: '2-digit' })
+const clock = new Intl.DateTimeFormat(locale, { timeZone: 'Europe/Lisbon', hour: '2-digit', minute: '2-digit' })
 let lastFrame = 0
 let lastSlow = 0
 
@@ -2157,7 +2240,7 @@ async function start() {
 
 start().catch((err) => {
 	console.error(err)
-	$('welcome').querySelector('p').textContent = 'The map could not be loaded. Is the server running?'
+	$('welcome').querySelector('p').textContent = t('mapFailed')
 })
 
 // A handle for poking at the model from the console.
