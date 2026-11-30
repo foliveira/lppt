@@ -150,6 +150,31 @@ describe('createTraffic', () => {
 		assert.equal(carsFor(n, 1, 10), 10)
 	})
 
+	test('each vehicle says what it is, so it can be drawn as one: lorries on motorways, buses in town', () => {
+		const motorway = createTraffic(ring(), { random: seeded(3) })
+		motorway.fill(1)
+		const town = createTraffic(net([1, [0, 0, 4000, 0], [0, 2, 50]]), { random: seeded(3) })
+		town.fill(1)
+		for (const car of [...motorway.cars, ...town.cars]) {
+			assert.ok(['car', 'taxi', 'lorry', 'bus'].includes(car.kind))
+			assert.equal(car.len > 8, car.kind === 'lorry' || car.kind === 'bus')
+		}
+		assert.ok(motorway.cars.every((c) => c.kind !== 'bus'))
+		assert.ok(town.cars.every((c) => c.kind !== 'lorry'))
+	})
+
+	test('some cars are taxis, black with a green roof or the older cream', () => {
+		const t = createTraffic(net([1, [0, 0, 100000, 0], [0, 2, 50]]), { random: seeded(5) })
+		t.fill(1)
+		const taxis = t.cars.filter((c) => c.kind === 'taxi')
+		const cars = t.cars.filter((c) => c.kind === 'car')
+		assert.ok(taxis.length > 0 && taxis.length < cars.length / 10)
+		assert.ok(taxis.some((c) => c.colour === '#1d2125' && c.roof === '#2e8c4f'))
+		for (const c of taxis) assert.ok((c.colour === '#1d2125' && c.roof === '#2e8c4f') || c.colour === c.roof)
+		assert.ok(cars.every((c) => c.roof === c.colour))
+		assert.ok(new Set(cars.map((c) => c.colour)).size > 15)
+	})
+
 	test('cars go round, staying on the road, and none is lost where roads join', () => {
 		const t = createTraffic(ring(), { random: seeded(7) })
 		t.fill(0.5)

@@ -12,7 +12,7 @@
 // the paths are built, so drawing is the same as on flat ground.
 import { nightLevel } from './sky.js'
 import { modelFor, livery, drawModel, dimensions, PLANE_LIFT } from './planes.js'
-import { M, LIFT, TERRAIN_LIFT, TILT, SHADOW, isoU, isoV, ground } from './iso.js'
+import { M, LIFT, TERRAIN_LIFT, TILT, SHADOW, VIEWER, SUN, isoU, isoV, ground } from './iso.js'
 import { prepareBuildings, drawBuildings, lightBuildings, walls } from './buildings.js'
 import { placeLandmarks } from './landmarks.js'
 import { placeAirport } from './airport.js'
@@ -793,6 +793,94 @@ function startCars(hidden) {
 	traffic.fill(busy)
 }
 
+// Heights in metres, for the models below and their shadows.
+const VEHICLE_HEIGHT = { car: 1.45, taxi: 1.65, lorry: 3.8, bus: 3.1 }
+const TAXI_SIGN = '#f3f0e2'
+const GLASS = '#39454f'
+const LORRY_CAB = '#3d5a78'
+// A colour mixed towards a dark blue-grey by `k`, for the sides in shade, and further by the night's `dark`.
+const shades = new Map()
+function shade(hex, k, dark) {
+	const key = `${hex}${k}${Math.round(dark * 20)}`
+	let out = shades.get(key)
+	if (!out) {
+		const n = parseInt(hex.slice(1), 16)
+		const t = k + (Math.round(dark * 20) / 20) * (1 - k)
+		const ch = (v, to) => Math.round(v + (to - v) * t)
+		out = `rgb(${ch(n >> 16, 22)} ${ch((n >> 8) & 255, 28)} ${ch(n & 255, 48)})`
+		shades.set(key, out)
+	}
+	return out
+}
+
+// Draws a vehicle as boxes standing on the road, seen as the buildings are: the sides that face the viewer, lit or
+// in shade by where the sun is, and the top. `v` holds its place on screen (sx, sy), one metre forwards (fx, fy) and
+// to the right (rx, ry) on screen, the pixels per metre of height (up) and its direction on the map (ux, uy).
+function drawVehicle(c, car, v, dark) {
+	const { sx, sy, fx, fy, rx, ry, up, ux, uy } = v
+	const h = car.len / 2
+	const w = car.wid / 2
+	const X = (a, r) => sx + fx * a + rx * r
+	const Y = (a, r, zh) => sy + fy * a + ry * r - zh * up
+	const face = (pts, fill) => {
+		c.fillStyle = fill
+		c.beginPath()
+		c.moveTo(X(pts[0], pts[1]), Y(pts[0], pts[1], pts[2]))
+		for (let i = 3; i < pts.length; i += 3) c.lineTo(X(pts[i], pts[i + 1]), Y(pts[i], pts[i + 1], pts[i + 2]))
+		c.fill()
+	}
+	// A box from a0 to a1 along the vehicle, `half` wide each side, from z0 to z1 metres up. `ends` and `sides`
+	// replace the colour of the front and back, and of the two long sides; `band` paints a strip [from, to] metres
+	// up across the long sides and the front (the windows of a bus).
+	const box = (a0, a1, half, z0, z1, colour, { ends, sides, band } = {}) => {
+		const walls = [
+			// [normal on the map, the face's two bottom corners as (a, r)]
+			[ux, uy, a1, half, a1, -half, ends],
+			[-ux, -uy, a0, -half, a0, half, ends],
+			[-uy, ux, a0, half, a1, half, sides],
+			[uy, -ux, a1, -half, a0, -half, sides],
+		]
+		walls.forEach(([nx, ny, pa, pr, qa, qr, paint], i) => {
+			if (nx * VIEWER[0] + ny * VIEWER[1] <= 0) return
+			const k = nx * SUN[0] + ny * SUN[1] > 0 ? 0.1 : 0.32
+			face([pa, pr, z0, qa, qr, z0, qa, qr, z1, pa, pr, z1], shade(paint || colour, k, dark))
+			// Every wall but the back.
+			if (band && i !== 1) {
+				// Inset a little from the face's ends so the strip reads as windows set in the side.
+				const ia = pa + (qa - pa) * 0.06
+				const ir = pr + (qr - pr) * 0.06
+				const ja = qa + (pa - qa) * 0.06
+				const jr = qr + (pr - qr) * 0.06
+				face([ia, ir, band[0], ja, jr, band[0], ja, jr, band[1], ia, ir, band[1]], shade(GLASS, k * 0.5, dark))
+			}
+		})
+		face([a0, half, z1, a1, half, z1, a1, -half, z1, a0, -half, z1], shade(colour, 0, dark))
+	}
+	const nearFront = ux * VIEWER[0] + uy * VIEWER[1] > 0
+	if (car.kind === 'lorry') {
+		// A cab at the front and a taller cargo box behind it, the farther one drawn first.
+		const cab = () => box(h - 2.4, h, w, 0, 2.9, LORRY_CAB, { band: [1.6, 2.6] })
+		const cargo = () => box(-h, h - 2.7, w, 0, VEHICLE_HEIGHT.lorry, car.colour)
+		if (nearFront) {
+			cargo()
+			cab()
+		} else {
+			cab()
+			cargo()
+		}
+		return
+	}
+	if (car.kind === 'bus') {
+		box(-h, h, w, 0, VEHICLE_HEIGHT.bus, car.colour, { band: [1.35, 2.55] })
+		return
+	}
+	// A car: the body, and the cabin on it with glass all round and the roof (green on a taxi) on top. A taxi also
+	// carries its sign on the roof.
+	box(-h, h, w, 0, 0.8, car.colour)
+	box(-h * 0.55, h * 0.3, w * 0.86, 0.8, VEHICLE_HEIGHT.car, car.roof || car.colour, { ends: GLASS, sides: GLASS })
+	if (car.kind === 'taxi') box(-h * 0.2, h * 0.02, w * 0.4, VEHICLE_HEIGHT.car, VEHICLE_HEIGHT.taxi, TAXI_SIGN)
+}
+
 function drawCars(dt) {
 	const c = ctxCars
 	screen(c)
@@ -807,14 +895,6 @@ function drawCars(dt) {
 	const [ma, mb, mc, md] = M
 	const dark = night * 0.7
 	const lit = night > 0.35
-	const quad = (sx, sy, fx, fy, rx, ry, a, b, half) => {
-		c.beginPath()
-		c.moveTo(sx + fx * a + rx * half, sy + fy * a + ry * half)
-		c.lineTo(sx + fx * b + rx * half, sy + fy * b + ry * half)
-		c.lineTo(sx + fx * b - rx * half, sy + fy * b - ry * half)
-		c.lineTo(sx + fx * a - rx * half, sy + fy * a - ry * half)
-		c.fill()
-	}
 	for (const car of traffic.cars) {
 		locate(car, carAt)
 		const { x, y, ux, uy } = carAt
@@ -844,24 +924,24 @@ function drawCars(dt) {
 		}
 		const h = car.len / 2
 		const w = car.wid / 2
-		// Its shadow, a little to the east as every shadow on the map.
+		const up = LIFT * z
+		const tall = VEHICLE_HEIGHT[car.kind]
+		// Its shadow, a little to the east as every shadow on the map: the footprint swept along the shadow of the
+		// vehicle's height.
 		c.fillStyle = `rgb(40 30 24 / ${0.22 * (1 - night)})`
-		const ox = (ma * SHADOW[0] + mc * SHADOW[1]) * z * 1.2
-		const oy = (mb * SHADOW[0] + md * SHADOW[1]) * z * 1.2
-		quad(sx + ox, sy + oy, fx, fy, rx, ry, -h, h, w)
-		c.fillStyle = car.colour
-		quad(sx, sy, fx, fy, rx, ry, -h, h, w)
-		if (long > 9 && car.len < 8) {
-			// The glass, and the roof inside it.
-			c.fillStyle = '#39454f'
-			quad(sx, sy, fx, fy, rx, ry, -h * 0.62, h * 0.38, w * 0.84)
-			c.fillStyle = car.colour
-			quad(sx, sy, fx, fy, rx, ry, -h * 0.4, h * 0.1, w * 0.78)
+		const ox = (ma * SHADOW[0] + mc * SHADOW[1]) * z * tall
+		const oy = (mb * SHADOW[0] + md * SHADOW[1]) * z * tall
+		c.beginPath()
+		for (let i = 0; i <= 4; i++) {
+			const px = sx + (ox * i) / 4
+			const py = sy + (oy * i) / 4
+			c.moveTo(px - fx * h + rx * w, py - fy * h + ry * w)
+			c.lineTo(px + fx * h + rx * w, py + fy * h + ry * w)
+			c.lineTo(px + fx * h - rx * w, py + fy * h - ry * w)
+			c.lineTo(px - fx * h - rx * w, py - fy * h - ry * w)
 		}
-		if (dark) {
-			c.fillStyle = `rgb(14 20 44 / ${dark})`
-			quad(sx, sy, fx, fy, rx, ry, -h, h, w)
-		}
+		c.fill()
+		drawVehicle(c, car, { sx, sy, fx, fy, rx, ry, up, ux, uy }, dark)
 		if (lit) {
 			c.globalAlpha = alpha * night
 			// The beam on the road ahead, the headlights and the tail lights.
@@ -871,12 +951,17 @@ function drawCars(dt) {
 			c.lineTo(sx + fx * (h + 16) + rx * 3.2, sy + fy * (h + 16) + ry * 3.2)
 			c.lineTo(sx + fx * (h + 16) - rx * 3.2, sy + fy * (h + 16) - ry * 3.2)
 			c.fill()
+			// The lamps, on whichever end of the vehicle faces the viewer, at the height of its bumper.
 			const r = Math.max(0.7, 0.22 * z)
-			for (const side of [-0.7, 0.7]) {
-				c.fillStyle = '#fff3cf'
-				c.fillRect(sx + fx * h + rx * w * side - r, sy + fy * h + ry * w * side - r, 2 * r, 2 * r)
-				c.fillStyle = '#ff4a38'
-				c.fillRect(sx - fx * h + rx * w * side - r, sy - fy * h + ry * w * side - r, 2 * r, 2 * r)
+			const ahead = ux * VIEWER[0] + uy * VIEWER[1] > 0 ? 1 : -1
+			const lamp = 0.65 * up
+			c.fillStyle = ahead > 0 ? '#fff3cf' : '#ff4a38'
+			for (const side of [-0.7, 0.7]) c.fillRect(sx + fx * h * ahead + rx * w * side - r, sy + fy * h * ahead + ry * w * side - lamp - r, 2 * r, 2 * r)
+			if (car.kind === 'taxi') {
+				// The roof sign, lit.
+				const ay = sy - fy * h * 0.09 - VEHICLE_HEIGHT.taxi * up
+				c.fillStyle = '#fff6d8'
+				c.fillRect(sx - fx * h * 0.09 - 1.4 * r, ay - r, 2.8 * r, 1.6 * r)
 			}
 		}
 	}
