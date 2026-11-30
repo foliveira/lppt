@@ -13,7 +13,7 @@ const PORT = +process.env.PORT || 8020
 const PUBLIC = join(fileURLToPath(new URL('.', import.meta.url)), 'public')
 
 // The one Hub that asks upstream on behalf of every connected browser.
-// The Metro's trains are shown only where the key of an application in the Metro's API store is set (see the README).
+// The Metro's trains are shown only where the key of an application in the Metro's API store is set (see docs/metro.md).
 // A file named .env beside this one is read for it, if there is one.
 try {
 	process.loadEnvFile(join(fileURLToPath(new URL('.', import.meta.url)), '.env'))

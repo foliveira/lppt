@@ -20,7 +20,7 @@ export class FeedHub extends DurableObject {
 			// The feeder fetches from adsb.fi only while somebody is watching, so it is told when that starts and stops.
 			onDemand: (wanted) => this.tellFeeders(wanted ? 'start' : 'stop'),
 			feederPresent: () => this.ctx.getWebSockets('feeder').length > 0,
-			// The Metro's trains, where the secrets ML_KEY and ML_SECRET are set (see the README).
+			// The Metro's trains, where the secrets ML_KEY and ML_SECRET are set (see docs/metro.md).
 			loadMetro: env.ML_KEY && env.ML_SECRET ? metroLoader({ key: env.ML_KEY, secret: env.ML_SECRET }) : null,
 		})
 		// The feeder's keep-alive is answered without waking this object, so an idle feeder connection costs nothing.
@@ -35,7 +35,7 @@ export class FeedHub extends DurableObject {
 		}
 	}
 
-	// The feeder's connection (see The feeder in the README). It is the feeder that connects out to here, never the
+	// The feeder's connection (see docs/feeder.md). It is the feeder that connects out to here, never the
 	// other way round, and the Worker has already checked its token. The socket is accepted for hibernation: while nobody
 	// is watching, this object can leave memory and the connection stays open.
 	ingest(request) {
