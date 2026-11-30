@@ -228,7 +228,8 @@ for (const el of els) {
 		else if (aero === 'gate' && t.ref) out.gates.push({ x: r1(p[0]), y: r1(p[1]), ref: t.ref })
 		else if (aero === 'windsock') out.windsocks.push([r1(p[0]), r1(p[1])])
 		else if (t.natural === 'tree' && inBox(p)) out.trees.push(Math.round(p[0]), Math.round(p[1]), treeKind(t))
-		else if (t.railway === 'station' && inBox(p)) {
+		else if ((t.railway === 'station' || t.railway === 'halt') && inBox(p)) {
+			// A halt is a station without points or signals of its own, which is no difference on this map.
 			const station = { x: r1(p[0]), y: r1(p[1]), name: t.name }
 			if (t.station === 'subway') out.metroStations.push(station)
 			else out.railStations.push(station)
@@ -322,6 +323,13 @@ for (const el of els) {
 	}
 
 	// ---- city ----
+	// Most Metro stations are mapped as the outline of the station under the ground, a few as a node, and a few as
+	// the building over them, which is then drawn like any other.
+	if (t.railway === 'station' && el.type === 'way') {
+		const c = centroid(el.geometry.map(pt))
+		if (t.station === 'subway' && inBox(c)) out.metroStations.push({ x: r1(c[0]), y: r1(c[1]), name: t.name })
+		if (!t.building) continue
+	}
 	if (t.building) {
 		const rings = polygonsOf(el, 1.2)
 		if (!rings) continue
@@ -367,11 +375,6 @@ for (const el of els) {
 		if (t.railway === 'rail' && (t.tunnel || t.service)) continue
 		const pts = simplify(el.geometry.map(pt), 1)
 		if (pts.some((p) => inBox(p))) (t.railway === 'rail' ? out.rail : out.metro).push(flat(pts))
-		continue
-	}
-	if (t.railway === 'station' && el.type === 'way') {
-		const c = centroid(el.geometry.map(pt))
-		if (t.station === 'subway' && inBox(c)) out.metroStations.push({ x: r1(c[0]), y: r1(c[1]), name: t.name })
 		continue
 	}
 	if (t.natural === 'coastline') continue
@@ -540,7 +543,7 @@ for (const { ref, pts } of taxiSegs) {
 
 // Stands mapped twice (as a node and as a lead-in line) keep one label.
 out.stands = out.stands.filter((s, i) => !out.stands.some((o, j) => j < i && o.ref === s.ref && Math.hypot(o.x - s.x, o.y - s.y) < 60))
-// Metro stations mapped as both a node and a building keep one marker.
+// Metro stations mapped more than once (as a node and as an outline, say) keep one marker.
 out.metroStations = out.metroStations.filter((s, i) => s.name && !out.metroStations.some((o, j) => j < i && o.name === s.name))
 out.railStations = out.railStations.filter((s) => s.name)
 

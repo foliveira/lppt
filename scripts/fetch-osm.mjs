@@ -20,8 +20,9 @@ const query = `
   way[building];
   relation[building];
   way[railway~"^(rail|subway)$"];
-  node[railway=station];
+  node[railway~"^(station|halt)$"];
   node[station=subway];
+  way[railway=station];
   node[natural=tree];
   way[natural=tree_row];
   way[highway~"^(footway|path|pedestrian|steps)$"];

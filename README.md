@@ -17,12 +17,15 @@ The idea comes from [tinysfo.com](https://tinysfo.com), which does the same for 
 - Cars on the main roads. They are not real cars. There are more of them, and they go slower, at the hours when Lisbon's roads are busy.
 - At night the map gets dark and the runway and taxiway lights come on.
 - Famous places have their own drawings: Torre Vasco da Gama, Ponte Vasco da Gama, MEO Arena, the Oceanário, Gare do Oriente, the São Gabriel and São Rafael towers, the Alvalade and Luz stadiums, and Campo Pequeno. So do the other buildings of Expo 98: Centro Vasco da Gama, Casino Lisboa, Pavilhão de Portugal, Pavilhão do Conhecimento and FIL, and the Vodafone building beside them.
+- Hospital de Santa Maria, Instituto Superior Técnico with its two towers, ISEL, and the Cidade Universitária: the Reitoria and the Aula Magna, the faculties, Torre do Tombo, the Biblioteca Nacional, ISCTE and Universidade Católica. Each of their buildings is drawn on its own footprint.
 - The airport's buildings in detail: the terminals with their glass, roof lights and roof plant, the jet bridges, the hangars with their doors, the car parks with parked cars, the cargo sheds, and the control tower.
 - Trees in the streets, parks and woods, and the footpaths in the parks.
 
-Useful keys: `+` and `-` zoom, the arrow keys move the map, `0` goes back to the start view, `Esc` closes the plane panel.
+The map starts without names. The tag button in the panel, or the `L` key, shows the names of places, buildings and stations, and the callsign beside each plane. The page remembers the choice. The plane you point at or pick shows its callsign either way, and the airfield's own signs are always there: the runway's numbers, the taxiways' letters, and the numbers of the stands and gates.
 
-Add `?sky=night` or `?sky=day` to the address to force night or day. Add `?cars=off` to hide the cars.
+Useful keys: `+` and `-` zoom, the arrow keys move the map, `0` goes back to the start view, `L` shows or hides the names, `Esc` closes the plane panel.
+
+Add `?sky=night` or `?sky=day` to the address to force night or day. Add `?cars=off` to hide the cars. Add `?labels=on` to start with the names showing.
 
 ## Run it on your computer
 
@@ -70,6 +73,7 @@ Everything the browser needs is in `public/`. It draws on canvases and loads not
 | `buildings.js` | Buildings with walls, roofs and shadows |
 | `art.js` | The kit the drawn buildings are made with: walls, roofs, vaults, round towers |
 | `landmarks.js` | Drawings of famous buildings, in place of plain boxes |
+| `campus.js` | The hospital and the schools: many buildings each, dressed by rule on their own footprints |
 | `airport.js` | Drawings of the airport's terminals, hangars, car parks and tower |
 | `trees.js` | Where the trees stand and how they are drawn |
 | `planes.js` | Plane shapes, sizes and airline colours |

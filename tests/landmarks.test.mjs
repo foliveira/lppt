@@ -21,6 +21,26 @@ const NAMES = [
 	'Pavilhão do Conhecimento',
 	'FIL',
 	'Edifício Vodafone',
+	// The hospital and the schools (campus.js), one landmark each.
+	'Hospital de Santa Maria',
+	'Faculdade de Medicina',
+	'Reitoria',
+	'Aula Magna',
+	'Faculdade de Letras',
+	'Faculdade de Direito',
+	'Torre do Tombo',
+	'Faculdade de Psicologia',
+	'Cantina Velha',
+	'Faculdade de Farmácia',
+	'Faculdade de Medicina Dentária',
+	'Faculdade de Ciências',
+	'IGOT',
+	'ICS',
+	'ISCTE',
+	'Biblioteca Nacional',
+	'Universidade Católica',
+	'Instituto Superior Técnico',
+	'ISEL',
 ]
 // One landmark for each name, and one more for the second of the two towers.
 const LANDMARKS = NAMES.length + 1

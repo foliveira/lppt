@@ -9,6 +9,7 @@
 // The drawings are made with the kit in art.js, which says what a drawing is.
 import { isoU } from './iso.js'
 import { Art, pairs, area, clockwise, centroid, contains, frame, resample, between, at, clip, polygon, box, inset, within, across, shade, wallTone, depth, farFirst, inFront, range, blend } from './art.js'
+import { CAMPUSES } from './campus.js'
 
 // ---------------------------------------------------------------- the landmarks
 
@@ -869,6 +870,8 @@ const LANDMARKS = [
 			return { drawings: [a], label: { x: f.cx, y: f.cy, h: TOP + 7 } }
 		},
 	},
+	// The hospital and the schools, each of many buildings (campus.js).
+	...CAMPUSES,
 ]
 
 // The buildings of the map that hold a point given as [latitude, longitude]: their places in `map.buildings`, the
