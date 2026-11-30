@@ -11,6 +11,7 @@
 // ground has its real relief (terrain.js): every ground point is moved up the screen by its elevation once, when
 // the paths are built, so drawing is the same as on flat ground.
 import { nightLevel } from './sky.js'
+import { lisbonHoliday } from './holidays.js'
 import { modelFor, livery, drawModel, dimensions, PLANE_LIFT } from './planes.js'
 import { M, LIFT, TERRAIN_LIFT, TILT, SHADOW, VIEWER, SUN, isoU, isoV, ground } from './iso.js'
 import { prepareBuildings, drawBuildings, lightBuildings, walls } from './buildings.js'
@@ -51,6 +52,7 @@ let dpr = 1
 let map = null
 let paths = null
 let night = 0
+let holiday = false // a bank holiday in Lisbon, when some landmarks have more lights
 let dirty = true // #base and #over must be drawn again at the next frame
 let margin = 0 // CSS pixels drawn beyond each edge of the screen on #base and #over
 const cam = { x: 60, y: -650, z: 0.2 }
@@ -653,7 +655,7 @@ function drawOver() {
 		// Lit terminals and windows. Close up, the buildings also cut the light of what stands behind them; from
 		// further out that costs as much as drawing the buildings, for a few pixels.
 		iso(c)
-		lightBuildings(c, paths.buildings.blocks, isoView(), night, z >= 0.5)
+		lightBuildings(c, paths.buildings.blocks, isoView(), night, z >= 0.5, holiday)
 	}
 
 	screen(c)
@@ -780,6 +782,12 @@ function drawClouds() {
 }
 
 function updateNight() {
+	// `?holiday=1` or `?holiday=0` overrides the calendar.
+	const feast = params.has('holiday') ? params.get('holiday') === '1' : lisbonHoliday(Date.now()) !== null
+	if (feast !== holiday) {
+		holiday = feast
+		dirty = true
+	}
 	const forced = params.get('sky')
 	const next = forced === 'night' ? 1 : forced === 'day' ? 0 : nightLevel(Date.now(), map.origin.lat, map.origin.lon)
 	if (Math.abs(next - night) < 0.004 && next !== 0 && next !== 1) return

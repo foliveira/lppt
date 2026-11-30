@@ -47,6 +47,7 @@ The address takes these options:
 | Option | What it does |
 |---|---|
 | `?sky=night`, `?sky=day` | Force night or day |
+| `?holiday=1`, `?holiday=0` | Force a Lisbon bank holiday on or off (Ponte Vasco da Gama has more lights then) |
 | `?cars=off` | Hide the cars |
 | `?traffic=off` | Make the cars follow the clock only, not the real traffic |
 | `?trains=off` | Hide the trains |

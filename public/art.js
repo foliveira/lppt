@@ -265,6 +265,11 @@ export class Art {
 		const list = shapes.length && typeof shapes[0][0] === 'number' ? [shapes] : shapes
 		if (list.length) this.ops.push({ ...o, fill: paint, polys: list.map((p) => p.flat()) })
 	}
+	// Light seen only at night, with no paint of its own by day: shapes as for `fill`.
+	light(shapes, glow, o = {}) {
+		const list = shapes.length && typeof shapes[0][0] === 'number' ? [shapes] : shapes
+		if (list.length) this.ops.push({ ...o, glow, polys: list.map((p) => p.flat()) })
+	}
 	line(lines, colour, width, o = {}) {
 		const list = lines.length && typeof lines[0][0] === 'number' ? [lines] : lines
 		if (list.length) this.ops.push({ ...o, stroke: colour, width, polys: list.map((p) => p.flat()) })
@@ -278,7 +283,9 @@ export class Art {
 	// alpha }` are lines along them (floors, cornices) and posts `{ from, to, every, colour, width, alpha }` stand on
 	// them every so many metres (mullions, louvres, windows). Posts given `at: [heights]` and `tall` in place of
 	// `from` and `to` stand `tall` metres high at each of those heights: the windows of a building, floor by floor.
-	// Those are as wide as `width` metres of their wall are seen, so narrower on a wall seen from the side.
+	// Those are as wide as `width` metres of their wall are seen, so narrower on a wall seen from the side. Posts
+	// with a `glow` (and `from` and `to`) are windows lit at night instead: arched shapes `width` metres wide, filled
+	// in `colour`.
 	// Each run of walls is drawn whole, with all that is on it, before the next nearer one, so that a wall in front
 	// hides what is on the one behind.
 	wall(ring, base, top, colour, o = {}) {
@@ -309,6 +316,8 @@ export class Art {
 			for (const s of [posts].flat()) {
 				const stretches = s.at ? s.at.map((h) => [() => h, () => h + s.tall]) : [[height(s.from), height(s.to)]]
 				const widths = new Map()
+				const arches = []
+				const lit = s.glow && !s.at
 				let left = s.every / 2
 				for (let i = 0; i + 1 < pts.length; i++) {
 					const p = pts[i]
@@ -319,11 +328,22 @@ export class Art {
 					if (!widths.has(width)) widths.set(width, [])
 					for (; left < len; left += s.every) {
 						const m = [p[0] + ((q[0] - p[0]) * left) / len, p[1] + ((q[1] - p[1]) * left) / len]
+						if (lit) {
+							// A window under a round arch, its sides `width / 2` either way along the wall.
+							const r = width / 2
+							const side = (k) => [m[0] + ((q[0] - p[0]) * k) / len, m[1] + ((q[1] - p[1]) * k) / len]
+							const [from, to] = stretches[0]
+							const spring = to(...m) - r
+							const arch = range(0, 6, 1).map((k) => this.at(...side(r * Math.cos((k * Math.PI) / 6)), spring + r * Math.sin((k * Math.PI) / 6)))
+							arches.push([this.at(...side(-r), from(...m)), this.at(...side(r), from(...m)), ...arch])
+							continue
+						}
 						for (const [from, to] of stretches) widths.get(width).push([this.at(...m, from(...m)), this.at(...m, to(...m))])
 					}
 					left -= len
 				}
-				for (const [width, lines] of widths) this.line(lines, s.colour, width, more(s))
+				if (lit) this.fill(arches, s.colour, more(s))
+				else for (const [width, lines] of widths) this.line(lines, s.colour, width, more(s))
 			}
 		}
 	}

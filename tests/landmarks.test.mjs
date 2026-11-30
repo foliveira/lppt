@@ -90,6 +90,14 @@ describe('landmarks', () => {
 		}
 	})
 
+	test('the bridge has more lights on bank holidays', () => {
+		const festive = drawings.filter((d) => d.ops.some((op) => op.holiday))
+		assert.equal(festive.length, 1)
+		const ops = festive[0].ops.filter((op) => op.holiday)
+		assert.ok(ops.some((op) => !op.fill && !op.stroke), 'lamps that are not drawn by day')
+		assert.ok(ops.some((op) => op.fill), 'faces that are lit only then')
+	})
+
 	test('a landmark whose buildings are gone is left out with a warning', () => {
 		const again = structuredClone(map)
 		// The first run took the landmarks' buildings out of this map, so none of them can be found again.
