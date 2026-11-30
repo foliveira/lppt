@@ -6,399 +6,9 @@
 // stands exactly where the map has it. A landmark whose buildings are not found (after a rebuild of the map, say) is
 // left out and the boxes stay.
 //
-// A landmark is not a solid. It is a flat drawing (see Art, below), made once for the one angle the map is seen
-// from and the one place the sun stands: shapes and lines in iso space, in the order they are painted. Its builder
-// works in world metres, with heights in metres above the ground at the drawing's middle, and says where each shape
-// goes. buildings.js then paints the drawing among the other buildings.
-import { isoU, isoV, LIFT, TERRAIN_LIFT, TILT, EXAGGERATION, VIEWER, SUN, SHADOW } from './iso.js'
-import { elevation, warp } from './terrain.js'
-
-const COS_A = Math.sqrt(1 - TILT * TILT) // the view's elevation, as in iso.js
-const EYE = [VIEWER[0] * COS_A, VIEWER[1] * COS_A, TILT] // towards the viewer
-
-// ---------------------------------------------------------------- geometry
-
-const pairs = (flat) => {
-	const out = []
-	for (let i = 0; i + 3 < flat.length; i += 2) out.push([flat[i], flat[i + 1]]) // the last point repeats the first
-	return out
-}
-function area(r) {
-	let s = 0
-	for (let i = 0; i < r.length; i++) {
-		const a = r[i]
-		const b = r[(i + 1) % r.length]
-		s += a[0] * b[1] - b[0] * a[1]
-	}
-	return s / 2
-}
-// Clockwise on the y-down map, like the baked rings: the outside of each edge (dx, dy) is then towards (dy, -dx).
-const clockwise = (r) => (area(r) > 0 ? r : r.slice().reverse())
-const centroid = (r) => [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length]
-function contains(flat, x, y) {
-	let c = false
-	for (let i = 0, j = flat.length - 2; i < flat.length; j = i, i += 2) {
-		const yi = flat[i + 1]
-		const yj = flat[j + 1]
-		if (yi > y !== yj > y && x < ((flat[j] - flat[i]) * (y - yi)) / (yj - yi) + flat[i]) c = !c
-	}
-	return c
-}
-
-// The smallest rectangle around a ring, as a frame: u along its long side (turned to point along `dir` if given), v
-// across it. `at(u, v)` gives the world point, `uv(x, y)` the other way.
-function frame(r, dir) {
-	let best = null
-	for (let i = 0; i < r.length; i++) {
-		const a = r[i]
-		const b = r[(i + 1) % r.length]
-		const len = Math.hypot(b[0] - a[0], b[1] - a[1])
-		if (len < 1e-6) continue
-		const c = (b[0] - a[0]) / len
-		const s = (b[1] - a[1]) / len
-		let u0 = Infinity
-		let u1 = -Infinity
-		let v0 = Infinity
-		let v1 = -Infinity
-		for (const p of r) {
-			const u = p[0] * c + p[1] * s
-			const v = -p[0] * s + p[1] * c
-			u0 = Math.min(u0, u)
-			u1 = Math.max(u1, u)
-			v0 = Math.min(v0, v)
-			v1 = Math.max(v1, v)
-		}
-		const A = (u1 - u0) * (v1 - v0)
-		if (best && A >= best.A) continue
-		const cu = (u0 + u1) / 2
-		const cv = (v0 + v1) / 2
-		best = u1 - u0 >= v1 - v0 ? { A, c, s, L: u1 - u0, W: v1 - v0 } : { A, c: -s, s: c, L: v1 - v0, W: u1 - u0 }
-		best.cx = cu * c - cv * s
-		best.cy = cu * s + cv * c
-	}
-	let { c, s } = best
-	if (dir && c * dir[0] + s * dir[1] < 0) [c, s] = [-c, -s]
-	const { cx, cy, L, W } = best
-	return { cx, cy, L, W, c, s, at: (u, v) => [cx + u * c - v * s, cy + u * s + v * c], uv: (x, y) => [(x - cx) * c + (y - cy) * s, -(x - cx) * s + (y - cy) * c] }
-}
-
-// `n` points on a ring, at even angles around `o`: where rays from `o` leave it. Rings of different footprints
-// sampled this way line up, so that surfaces can be spanned between them.
-function resample(r, n, o) {
-	const out = []
-	for (let k = 0; k < n; k++) {
-		const dx = Math.cos((2 * Math.PI * k) / n)
-		const dy = Math.sin((2 * Math.PI * k) / n)
-		let far = 0
-		for (let i = 0; i < r.length; i++) {
-			const a = r[i]
-			const b = r[(i + 1) % r.length]
-			const ex = b[0] - a[0]
-			const ey = b[1] - a[1]
-			const den = dx * ey - dy * ex
-			if (Math.abs(den) < 1e-9) continue
-			const t = ((a[0] - o[0]) * ey - (a[1] - o[1]) * ex) / den
-			const w = ((a[0] - o[0]) * dy - (a[1] - o[1]) * dx) / den
-			if (t > 0 && w >= 0 && w <= 1) far = Math.max(far, t)
-		}
-		out.push([o[0] + dx * far, o[1] + dy * far])
-	}
-	return out
-}
-const between = (a, b, t) => a.map((p, i) => [p[0] + (b[i][0] - p[0]) * t, p[1] + (b[i][1] - p[1]) * t])
-const at = (r, h) => r.map((p) => [p[0], p[1], h])
-// The part of a ring where `side(x, y)` is not negative.
-function clip(r, side) {
-	const out = []
-	for (let i = 0; i < r.length; i++) {
-		const a = r[i]
-		const b = r[(i + 1) % r.length]
-		const sa = side(...a)
-		const sb = side(...b)
-		if (sa >= 0) out.push(a)
-		if (sa * sb < 0) {
-			const t = sa / (sa - sb)
-			out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t])
-		}
-	}
-	return out
-}
-const polygon = (n, r, x, y, turn = 0) => Array.from({ length: n }, (_, k) => [x + r * Math.cos(turn + (2 * Math.PI * k) / n), y + r * Math.sin(turn + (2 * Math.PI * k) / n)])
-
-// ---------------------------------------------------------------- drawings
-
-const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
-// A colour made brighter or darker: `k` is 1 for a level roof in the sun.
-const shade = (hex, k) => {
-	const [r, g, b] = rgb(hex)
-	// The side away from the light is a little warmer, as on the other buildings.
-	const f = (v, e) => Math.max(0, Math.min(255, Math.round(v * Math.pow(k, e))))
-	return `rgb(${f(r, 1)} ${f(g, 1.04)} ${f(b, 1.12)})`
-}
-// How bright a wall is whose outside faces (nx, ny) on the ground: 0.94 turned to the sun, 0.76 turned away.
-const wallTone = (nx, ny) => Math.round((0.76 + 0.18 * Math.max(0, (nx * SUN[0] + ny * SUN[1]) / Math.hypot(nx, ny))) * 50) / 50
-const depth = (p) => p[0] * VIEWER[0] + p[1] * VIEWER[1]
-const farFirst = (list, where = (p) => p) => list.slice().sort((p, q) => depth(where(p)) - depth(where(q)))
-// Whether something standing at `p`, outside a ring, is in front of it: nearer than the ring's nearest point to it.
-const inFront = (p, ring) => depth(p) > depth(ring.reduce((best, q) => (Math.hypot(q[0] - p[0], q[1] - p[1]) < Math.hypot(best[0] - p[0], best[1] - p[1]) ? q : best)))
-const range = (from, to, step) => Array.from({ length: Math.floor((to - from) / step + 1e-9) + 1 }, (_, k) => from + k * step)
-
-// The chains of neighbouring edges of a ring whose outside faces the viewer (with `inside`, those whose inside
-// does), as indices into the ring turned clockwise, the farthest chain first.
-function seen(ring, inside = false) {
-	const r = clockwise(ring)
-	const n = r.length
-	const front = r.map((a, i) => {
-		const b = r[(i + 1) % n]
-		const towards = (b[1] - a[1]) * VIEWER[0] + (a[0] - b[0]) * VIEWER[1]
-		return inside ? towards < -1e-9 : towards > 1e-9
-	})
-	const chains = []
-	let start = 0
-	while (start < n && front[start] === front[(start + n - 1) % n]) start++
-	if (start === n) {
-		if (front[0]) chains.push(Array.from({ length: n + 1 }, (_, k) => k % n))
-		return { r, chains }
-	}
-	for (let j = 0; j < n; ) {
-		const first = (start + j) % n
-		let len = 1
-		while (j + len < n && front[(start + j + len) % n] === front[first]) len++
-		if (front[first]) chains.push(Array.from({ length: len + 1 }, (_, k) => (first + k) % n))
-		j += len
-	}
-	const far = (c) => c.reduce((s, i) => s + depth(r[i]), 0) / c.length
-	return { r, chains: chains.sort((a, b) => far(a) - far(b)) }
-}
-const height = (h) => (typeof h === 'function' ? h : () => h)
-// A paint running between two points of the drawing through tones of one colour ([place from 0 to 1, tone] each).
-const blend = (from, to, colour, tones) => ({ x0: from[0], y0: from[1], x1: to[0], y1: to[1], stops: tones.map(([t, k]) => [t, shade(colour, k)]) })
-// Across a round body, from the side the light comes from to the other.
-const ROUND = [
-	[0, 0.93],
-	[0.28, 1.03],
-	[0.62, 0.9],
-	[1, 0.74],
-]
-// Over a low dome, from its lit shoulder down to the far side.
-const DOMED = [
-	[0, 0.98],
-	[0.3, 1.04],
-	[0.7, 0.92],
-	[1, 0.8],
-]
-
-// A landmark as a flat drawing: shapes in iso space, painted in the order they are drawn. No solid is worked out
-// and nothing is sorted. What gives the drawing volume is how it is drawn: the walls that face the viewer, each in
-// the tone of the way it faces, round bodies as one outline blended from the lit side to the other, and lines for
-// floors, ribs and cables. The view and the sun never move, so a drawing made for them is always right.
-//
-// The shadow and the place among the other buildings still come from the ground: `cast` gives blocks that throw
-// the shadow, and what the drawing stands on settles which buildings it is in front of. (x, y) is the point whose
-// ground level the drawing stands at.
-class Art {
-	ops = []
-	shadows = []
-	feet = []
-	constructor(x, y) {
-		this.level = elevation(x, y) * TERRAIN_LIFT
-	}
-	// Where the point `h` metres above (x, y) is drawn. A point on the ground stands on it, as the walls' feet do.
-	at(x, y, h = 0) {
-		return [isoU(x, y), isoV(x, y) - (h <= 0 ? Math.min(this.level, elevation(x, y) * TERRAIN_LIFT) : this.level + h * LIFT)]
-	}
-	// One shape ([[u, v]...]) or several filled together, so that shapes that touch or overlap show no seam. Shapes
-	// turned opposite ways cut holes in each other.
-	fill(shapes, paint, o = {}) {
-		const list = shapes.length && typeof shapes[0][0] === 'number' ? [shapes] : shapes
-		if (list.length) this.ops.push({ ...o, fill: paint, polys: list.map((p) => p.flat()) })
-	}
-	line(lines, colour, width, o = {}) {
-		const list = lines.length && typeof lines[0][0] === 'number' ? [lines] : lines
-		if (list.length) this.ops.push({ ...o, stroke: colour, width, polys: list.map((p) => p.flat()) })
-	}
-	// The walls of `ring` that face the viewer, from `base` up to `top` (heights, or functions of the point), each in
-	// the tone of the way it faces. `colour` may be a function of the edge's index, for patterns, or null for no
-	// fill. `o.paint` gives all the walls one paint instead, and `o.inside` draws the far walls, seen from inside.
-	//
-	// `o.rows` and `o.posts` (one or a list of each) draw lines on the walls: rows `{ at: [heights], colour, width,
-	// alpha }` run along them (floors, cornices, bands) and posts `{ from, to, every, colour, width, alpha }` stand
-	// on them every so many metres (mullions, louvres, windows). Each run of walls is drawn whole, lines and all,
-	// before the next nearer one, so that a wall in front hides the lines of the one behind.
-	wall(ring, base, top, colour, o = {}) {
-		const b = height(base)
-		const t = height(top)
-		const { paint, inside, rows = [], posts = [], ...rest } = o
-		const { r, chains } = seen(ring, inside)
-		const way = inside ? -1 : 1
-		for (const chain of chains) {
-			const pts = chain.map((i) => r[i])
-			let last = null
-			for (let i = 0; colour !== null && i + 1 < pts.length; i++) {
-				const p = pts[i]
-				const q = pts[i + 1]
-				const quad = [this.at(...p, b(...p)), this.at(...q, b(...q)), this.at(...q, t(...q)), this.at(...p, t(...p))].flat()
-				const fill = paint || shade(typeof colour === 'function' ? colour(chain[i]) : colour, wallTone(way * (q[1] - p[1]), way * (p[0] - q[0])))
-				if (last && last.fill === fill) last.polys.push(quad)
-				else this.ops.push((last = { ...rest, fill, polys: [quad] }))
-			}
-			for (const s of [rows].flat()) {
-				this.line(s.at.map((h) => pts.map((p) => this.at(...p, height(h)(...p)))), s.colour, s.width, s.alpha ? { alpha: s.alpha } : {})
-			}
-			for (const s of [posts].flat()) {
-				const from = height(s.from)
-				const to = height(s.to)
-				const lines = []
-				let left = s.every / 2
-				for (let i = 0; i + 1 < pts.length; i++) {
-					const p = pts[i]
-					const q = pts[i + 1]
-					const len = Math.hypot(q[0] - p[0], q[1] - p[1])
-					for (; left < len; left += s.every) {
-						const m = [p[0] + ((q[0] - p[0]) * left) / len, p[1] + ((q[1] - p[1]) * left) / len]
-						lines.push([this.at(...m, from(...m)), this.at(...m, to(...m))])
-					}
-					left -= len
-				}
-				this.line(lines, s.colour, s.width, s.alpha ? { alpha: s.alpha } : {})
-			}
-		}
-	}
-	// The top of `ring` at height `h` (a number, or a function of the point for a sloping roof).
-	roof(ring, h, paint, o = {}) {
-		const t = height(h)
-		this.fill(ring.map((p) => this.at(...p, t(...p))), paint, o)
-	}
-	// The surface between two rings of [x, y, h] points, one inside the other: a stand's roof, its seats.
-	between(outer, inner, paint, o = {}) {
-		const a = outer.map((p) => this.at(...p))
-		const b = inner.map((p) => this.at(...p))
-		this.fill([a, area(a) * area(b) > 0 ? b.reverse() : b], paint, o)
-	}
-	// A level circle of radius `r` about (x, y) at height `h`, as it is seen: an ellipse.
-	circle(x, y, r, h, n = 40) {
-		const [u, v] = [isoU(x, y), isoV(x, y) - this.level - h * LIFT]
-		return Array.from({ length: n }, (_, k) => [u + r * Math.cos((2 * Math.PI * k) / n), v + r * TILT * Math.sin((2 * Math.PI * k) / n)])
-	}
-	// A round body about the upright through (x, y): `profile` lists [radius, height] from the bottom up. Its outline
-	// is that of all its level circles together, and one blend across it makes it round. `o.cap` paints the top.
-	turned(x, y, profile, colour, o = {}) {
-		const { cap, tones = ROUND, ...rest } = o
-		const R = Math.max(...profile.map((p) => p[0]))
-		const rings = profile.map(([r, h]) => this.circle(x, y, Math.max(r, 0.01), h))
-		const shapes = []
-		for (let k = 0; k + 1 < rings.length; k++) shapes.push(convexHull([...rings[k], ...rings[k + 1]]))
-		const u = isoU(x, y)
-		this.fill(shapes, blend([u - R, 0], [u + R, 0], colour, tones), rest)
-		if (cap) this.fill(rings.at(-1), cap, rest)
-	}
-	// A smooth skin through rings of [x, y, h] points, the same number in each, from the bottom ring up: its outline,
-	// in one blend from the lit shoulder down to the far side. `o.ribs` draws every so-many-th line up the skin and
-	// `o.hoops` the rings of those indices, where the skin faces the viewer.
-	shell(rings, colour, o = {}) {
-		const { ribs, hoops = [], lineColour, lineWidth = 0.3, tones = DOMED, ...rest } = o
-		const flat = rings.map((r) => r.map((p) => this.at(...p)))
-		const shapes = []
-		for (let k = 0; k + 1 < flat.length; k++) shapes.push(convexHull([...flat[k], ...flat[k + 1]]))
-		const us = flat.flat().map((p) => p[0])
-		const vs = flat.flat().map((p) => p[1])
-		this.fill(shapes, blend([Math.min(...us), Math.min(...vs)], [Math.max(...us), Math.max(...vs)], colour, tones), rest)
-		if (!ribs && !hoops.length) return
-		const n = rings[0].length
-		const c = centroid(rings[0])
-		// Whether the patch above ring `k` and after point `j` is turned towards the viewer.
-		const faces = (k, j) => {
-			if (k < 0 || k + 1 >= rings.length) return false
-			const A = rings[k][j % n]
-			const B = rings[k][(j + 1) % n]
-			const C = rings[k + 1][j % n]
-			const e = [B[0] - A[0], B[1] - A[1], (B[2] - A[2]) * EXAGGERATION]
-			const g = [C[0] - A[0], C[1] - A[1], (C[2] - A[2]) * EXAGGERATION]
-			let nx = e[1] * g[2] - e[2] * g[1]
-			let ny = e[2] * g[0] - e[0] * g[2]
-			let nz = e[0] * g[1] - e[1] * g[0]
-			const len = Math.hypot(nx, ny, nz)
-			if (len < 1e-9) return false
-			// The outside is upwards, or for an upright patch away from the middle.
-			if (nz < -1e-6 * len || (Math.abs(nz) <= 1e-6 * len && nx * (A[0] - c[0]) + ny * (A[1] - c[1]) < 0)) [nx, ny, nz] = [-nx, -ny, -nz]
-			return nx * EYE[0] + ny * EYE[1] + nz * EYE[2] > 0
-		}
-		const lines = []
-		const pieces = (count, shown, point) => {
-			let piece = null
-			for (let i = 0; i < count; i++) {
-				if (shown(i)) {
-					if (!piece) lines.push((piece = [point(i)]))
-					piece.push(point(i + 1))
-				} else piece = null
-			}
-		}
-		if (ribs) for (let j = 0; j < n; j += ribs) pieces(rings.length - 1, (k) => faces(k, j) || faces(k, j + n - 1), (k) => flat[k][j])
-		for (const k of hoops) pieces(n, (j) => faces(k, j) || faces(k - 1, j), (j) => flat[k][j % n])
-		this.line(lines, lineColour || shade(colour, 0.8), lineWidth)
-	}
-	// The sides that face the viewer of a body between two rings of [x, y, h] points, the same number in each: a
-	// leaning leg, a tapering shaft. `o.cap` paints its top.
-	taper(low, high, colour, o = {}) {
-		const { cap, ...rest } = o
-		const n = low.length
-		const turn = area(low) > 0 ? 1 : -1
-		const sides = []
-		for (let i = 0; i < n; i++) {
-			const j = (i + 1) % n
-			const nx = turn * (low[j][1] - low[i][1])
-			const ny = turn * (low[i][0] - low[j][0])
-			if (nx * VIEWER[0] + ny * VIEWER[1] > 1e-9) sides.push({ far: depth(low[i]) + depth(low[j]), fill: shade(colour, wallTone(nx, ny)), quad: [low[i], low[j], high[j], high[i]].map((p) => this.at(...p)) })
-		}
-		for (const s of sides.sort((a, b) => a.far - b.far)) this.fill(s.quad, s.fill, rest)
-		if (cap) this.fill(high.map((p) => this.at(...p)), cap, rest)
-	}
-	// The shadow of a flat piece given as [x, y, h] points.
-	throw(pts) {
-		const s = pts.map((p) => warp(p[0] + SHADOW[0] * Math.max(0, p[2]), p[1] + SHADOW[1] * Math.max(0, p[2])))
-		const a = area(s)
-		// Turned the way the other buildings' shadow bands turn, so that a non-zero fill makes one union of them.
-		if (Math.abs(a) > 0.05) this.shadows.push((a > 0 ? s.reverse() : s).flat())
-	}
-	// What throws the shadow: a block on `ring` from `base` to `top` metres. A block that reaches the ground is also
-	// part of what the drawing stands on.
-	cast(ring, base, top) {
-		const t = height(top)
-		for (let i = 0; i < ring.length; i++) {
-			const p = ring[i]
-			const q = ring[(i + 1) % ring.length]
-			this.throw([[...p, base], [...q, base], [...q, t(...q)], [...p, t(...p)]])
-		}
-		this.throw(ring.map((p) => [...p, t(...p)]))
-		if (base <= 0) this.stand(ring)
-	}
-	// More of what the drawing stands on.
-	stand(ring) {
-		this.feet.push(...ring)
-	}
-	// What buildings.js needs: the shapes in painting order, the shadows (world metres, lifted onto the ground), and
-	// the outline on the ground (`hull`), which settles which buildings the drawing stands in front of.
-	done() {
-		const hull = convexHull(this.feet)
-		return { hull: [...hull, hull[0]].flat(), ops: this.ops, shadows: this.shadows }
-	}
-}
-
-// Clockwise on the y-down map.
-function convexHull(points) {
-	const p = points.map((q) => [q[0], q[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1])
-	const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-	const half = (list) => {
-		const h = []
-		for (const q of list) {
-			while (h.length >= 2 && cross(h.at(-2), h.at(-1), q) <= 0) h.pop()
-			h.push(q)
-		}
-		h.pop()
-		return h
-	}
-	return clockwise([...half(p), ...half(p.slice().reverse())])
-}
+// The drawings are made with the kit in art.js, which says what a drawing is.
+import { isoU } from './iso.js'
+import { Art, pairs, area, clockwise, centroid, contains, frame, resample, between, at, clip, polygon, box, inset, within, across, shade, wallTone, depth, farFirst, inFront, range, blend } from './art.js'
 
 // ---------------------------------------------------------------- the landmarks
 
@@ -945,19 +555,339 @@ const LANDMARKS = [
 			return { drawings: [a], label: { x: o[0], y: o[1], h: 24 } }
 		},
 	},
+	{
+		// Centro Comercial Vasco da Gama: three floors of shops in pale panels between the two towers, and down its
+		// middle, from the station to the river, a nave under a vault of glass that water runs over.
+		name: 'Centro Vasco da Gama',
+		claims: { main: [38.767527, -9.096552], nave: [38.767708, -9.09685] },
+		build({ main, nave }) {
+			const ring = main[0].rings[0]
+			const hall = nave.at(-1).rings[0]
+			const f = frame(hall, [1, 0]) // u towards the river
+			const a = new Art(f.cx, f.cy)
+			a.outline(ring)
+			const TOP = 19
+			const PANEL = '#ebe8e0'
+			a.block(ring, 0, TOP, PANEL, {
+				roof: '#d9d7d0',
+				edge: '#f6f4ee',
+				bands: [
+					{ from: 0.6, to: 5.4, colour: '#6f95a8', glow: GLOW },
+					{ from: 8.4, to: 10.6, colour: '#8fb0bf', glow: GLOW },
+					{ from: 14, to: 16.2, colour: '#8fb0bf', glow: GLOW },
+				],
+				rows: { at: [6.4, 12.4], colour: '#c6c2b7', width: 0.3 },
+				posts: [
+					{ from: 0.6, to: 5.4, every: 6, colour: PANEL, width: 0.7 },
+					{ from: 6.4, to: TOP, every: 12, colour: '#d2cec4', width: 0.25 },
+				],
+			})
+			a.line([[...inset(ring, 2.2), inset(ring, 2.2)[0]].map((p) => a.at(...p, TOP))], '#c2bfb6', 0.25)
+			// On the roof, clear of the nave: rows of plant in low grey casings.
+			const us = hall.map((p) => f.uv(...p)[0])
+			const u0 = Math.min(...us)
+			const u1 = Math.max(...us)
+			const plant = []
+			for (const side of [-1, 1]) for (const u of range(u0 + 18, u1 - 30, 22)) plant.push(box(f, u, u + 12, side * 38 - 3.5, side * 38 + 3.5))
+			for (const r of farFirst(plant, (r) => r[0])) if (r.every((p) => within(inset(ring, 3), ...p))) a.block(r, TOP, TOP + 2.6, '#c9cbc9', { roof: '#dfe0dd' })
+			// The nave: a low clerestory, then the vault, with an arch at every bay and purlins along it.
+			const wide = (u) => {
+				const w = across(f, hall, u) || [0, 0]
+				return [w[0] + 1.5, w[1] - 1.5]
+			}
+			a.wall(hall, TOP, TOP + 2, '#f1efe9')
+			a.vault(f, [u0 + 2, u1 - 2], wide, TOP + 2, 9, '#a7cfde', { steps: 22, arcs: 12, ribs: 1, seams: 2, lineColour: '#f4f8f8', lineWidth: 0.28, gable: '#8fb9ca', glow: 'rgb(255 226 170 / 0.3)' })
+			return { drawings: [a], label: { x: f.cx, y: f.cy, h: TOP + 14 } }
+		},
+	},
+	{
+		// Casino Lisboa: a long box of black glass, once the Expo's Pavilion of the Future, with a round glass hall
+		// through its middle that stands up above the roof.
+		name: 'Casino Lisboa',
+		claims: { main: [38.765122, -9.096557] },
+		build({ main }) {
+			const ring = main[0].rings[0]
+			const f = frame(ring)
+			const a = new Art(f.cx, f.cy)
+			a.outline(ring)
+			const TOP = 23
+			const BLACK = '#2c3138'
+			a.block(ring, 0, TOP, BLACK, {
+				roof: '#41474e',
+				edge: '#59616a',
+				bands: { from: 0.6, to: 5.5, colour: '#3f5a66', glow: GLOW },
+				rows: [
+					{ at: range(5.8, TOP - 1, 4.3), colour: '#47505a', width: 0.3 },
+					{ at: [6.6], colour: '#e6b04f', width: 0.55 },
+				],
+				posts: { from: 0, to: TOP, every: 3.6, colour: '#3b434c', width: 0.25 },
+			})
+			a.line([[...inset(ring, 2), inset(ring, 2)[0]].map((p) => a.at(...p, TOP))], '#30353c', 0.3)
+			for (const u of [-f.L * 0.33, f.L * 0.3]) a.block(box(f, u - 7, u + 7, -6, 6), TOP, TOP + 2.4, '#565d65', { roof: '#6a727a' })
+			// The round hall: glass in upright panes, with a hoop at every floor, under a flat lid.
+			const R = Math.min(13, f.W * 0.24)
+			a.turned(f.cx, f.cy, [[R, TOP], [R, TOP + 8.5]], '#7fa9bb', { glow: 'rgb(255 214 150 / 0.45)', cap: '#c9d3d8' })
+			a.line(range(1.6, 7, 2.3).map((h) => a.circle(f.cx, f.cy, R, TOP + h).slice(0, 21)), '#d6e2e7', 0.3, { alpha: 0.8 })
+			a.line(range(1, 19, 1).map((k) => [a.circle(f.cx, f.cy, R, TOP)[k], a.circle(f.cx, f.cy, R, TOP + 8.5)[k]]), '#d6e2e7', 0.2, { alpha: 0.7 })
+			a.line([...a.circle(f.cx, f.cy, R * 0.55, TOP + 8.5), a.circle(f.cx, f.cy, R * 0.55, TOP + 8.5)[0]], '#aab6bc', 0.3)
+			a.cast(polygon(12, R, f.cx, f.cy), TOP, TOP + 8.5)
+			return { drawings: [a], label: { x: f.cx, y: f.cy, h: TOP + 12 } }
+		},
+	},
+	{
+		// Pavilhão de Portugal, by Álvaro Siza: a low white building round a patio, and south of it a square under a
+		// thin sheet of concrete that hangs, sagging, between two porticos of massive piers lined with red tiles.
+		name: 'Pavilhão de Portugal',
+		claims: { main: [38.766304, -9.095164], sheet: [38.765841, -9.095057], south: [38.765518, -9.095083] },
+		extras: { arcade: [38.766944, -9.094807] },
+		build({ main, sheet, south, arcade }) {
+			const f = frame(sheet[0].rings[0], [0, 1]) // u southwards, along the span
+			const a = new Art(f.cx, f.cy)
+			const STONE = '#f0ece3'
+			const TILE = '#b24a3b'
+			const TOP = 13
+			const PORTICO = 14.5
+			a.block(main[0].rings, 0, TOP, STONE, {
+				roof: '#e3dfd5',
+				edge: '#faf8f3',
+				rows: { at: [5.6], colour: '#d3cec2', width: 0.3 },
+				posts: [
+					{ from: 1.4, to: 4.2, every: 4.6, colour: '#8497a1', width: 1.1 },
+					{ from: 7.6, to: 10.2, every: 4.6, colour: '#8497a1', width: 1.1 },
+				],
+			})
+			// The gallery along the dock: a roof on a row of slim columns.
+			for (const g of arcade) {
+				const r = g.rings[0]
+				a.wall(r, 0, 0, null, { inside: true, posts: { from: 0, to: 10.6, every: 6, colour: '#cfcabd', width: 0.8 } })
+				a.wall(r, 10.6, 12, STONE, { posts: { from: 0, to: 10.6, every: 6, colour: '#f4f1ea', width: 0.9 } })
+				a.roof(r, 12, '#e6e2d8')
+				a.cast(r, 10.6, 12)
+				a.stand(r)
+			}
+			// A portico: a thick wall cut into nine piers. The gaps between them show the red tiles that line it.
+			const portico = (r) => {
+				const pf = frame(r)
+				a.block(r, 0, PORTICO, STONE, { roof: '#e6e2d8', edge: '#faf8f3' })
+				const face = depth(pf.at(0, 1)) > depth(pf.at(0, -1)) ? pf.W / 2 : -pf.W / 2
+				const gaps = range(0, 7, 1).map((k) => -pf.L / 2 + ((2 * k + 1.5) * pf.L) / 17)
+				a.line(gaps.map((u) => [a.at(...pf.at(u, face), 0), a.at(...pf.at(u, face), 10.4)]), '#a8473a', pf.L / 17)
+				a.line(gaps.map((u) => [a.at(...pf.at(u, face), 10.4), a.at(...pf.at(u, face), 11)]), '#7d3a31', pf.L / 17)
+			}
+			const half = f.L / 2
+			portico(box(f, -half - 3, -half + 7, -f.W / 2, f.W / 2))
+			// The sheet: level across, hanging in a curve along its span, 3 m lower in the middle than at its ends.
+			const sag = (u) => 13.6 - 3.2 * (1 - (u / (half - 9)) ** 2)
+			const grid = range(0, 14, 1).map((i) => {
+				const u = (-1 + i / 7) * (half - 9)
+				return range(0, 6, 1).map((j) => [...f.at(u, (-0.5 + j / 6) * f.W), sag(u)])
+			})
+			a.sheet(grid, '#e9e5db', { under: '#bfb9ac', cast: true, seams: 1, lineColour: '#d6d1c5', lineWidth: 0.2 })
+			// The cables it hangs by, bare for a hand's breadth at each end, and its edge towards the viewer.
+			const ties = []
+			for (const end of [-1, 1]) for (const j of range(0, 12, 1)) ties.push([a.at(...f.at(end * (half - 9), (-0.5 + j / 12) * f.W), 13.6), a.at(...f.at(end * (half - 7), (-0.5 + j / 12) * f.W), 13.9)])
+			a.line(ties, '#8f8b82', 0.2)
+			const near = depth(f.at(0, 1)) > depth(f.at(0, -1)) ? 1 : -1
+			a.line(grid.map((row) => a.at(...(near > 0 ? row.at(-1) : row[0]))), '#cdc7ba', 0.5)
+			portico(south[0].rings[0])
+			a.stand(main[0].rings[0])
+			a.stand(sheet[0].rings[0])
+			return { drawings: [a], label: { x: f.cx, y: f.cy, h: PORTICO + 4 } }
+		},
+	},
+	{
+		// Pavilhão do Conhecimento, by Carrilho da Graça: a long low body of white stone round a square patio, a
+		// higher one behind it, and across its south end a tall blind box, the great hall, with one slit of window.
+		name: 'Pavilhão do Conhecimento',
+		claims: { main: [38.762174, -9.09558] },
+		extras: { hall: [38.762, -9.0955] },
+		build({ main, hall }) {
+			const rings = main[0].rings
+			const f = frame(rings[0], [0, 1]) // u southwards
+			const a = new Art(f.cx, f.cy)
+			a.outline(rings[0])
+			const WHITE_STONE = '#f2f0e9'
+			const LOW = 9
+			const MID = 15
+			const HALL = 26
+			const joints = (from, to) => ({ from, to, every: 4.8, colour: '#e0dcd2', width: 0.22 })
+			a.block(rings, 0, LOW, WHITE_STONE, {
+				roof: '#e2dfd6',
+				edge: '#fbfaf6',
+				bands: { from: 0, to: 3.2, colour: '#dedad0' },
+				rows: { at: [3.2], colour: '#c9c5ba', width: 0.3 },
+				posts: joints(3.2, LOW),
+			})
+			// The patio lies in the north. South of it the building steps up, and the great hall stands on the part
+			// mapped for it, or else across the south end.
+			const yard = rings[1] ? Math.max(...rings[1].map((p) => f.uv(...p)[0])) : -f.L * 0.1
+			const part = hall.find((b) => b.rings[0] !== rings[0] && Math.abs(area(b.rings[0])) < Math.abs(area(rings[0])) / 2)
+			const tall = part ? part.rings[0] : box(f, f.L / 2 - 26, f.L / 2 - 4, -f.W / 2 + 3, f.W / 2 - 3)
+			const north = Math.min(...tall.map((p) => f.uv(...p)[0]))
+			// The ramp up to the door: a long low wall beside the patio.
+			a.block(box(f, -f.L / 2 + 3, yard + 6, f.W / 2 - 9, f.W / 2 - 6.5), LOW, LOW + 2.2, WHITE_STONE, { roof: '#e9e6de' })
+			const mid = box(f, yard + 6, north + 1, -f.W / 2 + 5, f.W / 2 - 5)
+			a.block(mid, LOW, MID, '#f4f2ec', { roof: '#e5e2da', edge: '#fbfaf6', posts: joints(LOW, MID) })
+			a.block(tall, 0, HALL, '#f6f4ee', {
+				roof: '#e8e5dd',
+				edge: '#fdfcf9',
+				bands: { from: MID + 3.5, to: MID + 4.9, colour: '#55646d', glow: GLOW },
+				rows: { at: [LOW], colour: '#dcd8ce', width: 0.3 },
+				posts: joints(0, HALL),
+			})
+			a.line([[...inset(tall, 1.6), inset(tall, 1.6)[0]].map((p) => a.at(...p, HALL))], '#d2cec4', 0.25)
+			return { drawings: [a], label: { x: f.cx, y: f.cy, h: HALL + 4 } }
+		},
+	},
+	{
+		// FIL, the exhibition centre: four halls side by side, each under one curved roof of metal hung from white
+		// trusses that stand above it, a glazed gallery along their west side, and the entrance buildings to the south.
+		name: 'FIL',
+		claims: { h1: [38.770387, -9.093989], h2: [38.771331, -9.093779], h3: [38.772211, -9.093915], h4: [38.773112, -9.093648] },
+		extras: {
+			g1: [38.770617, -9.095109],
+			g2: [38.77084, -9.095064],
+			g3: [38.771322, -9.095077],
+			g4: [38.771762, -9.095095],
+			g5: [38.772239, -9.095002],
+			g6: [38.772673, -9.094917],
+			g7: [38.773155, -9.094927],
+			e1: [38.769704, -9.095107],
+			e2: [38.769776, -9.09351],
+			canopy: [38.769772, -9.094335],
+		},
+		build({ h1, h2, h3, h4, canopy, ...rest }) {
+			const METAL = '#c6ccd0'
+			const WALL = 12
+			// Each hall is mapped twice: as its walls, and as the roof that reaches out beyond them, a plain rectangle.
+			const hall = (found) => {
+				const square = (b) => Math.abs(area(b.rings[0])) / (frame(b.rings[0]).L * frame(b.rings[0]).W)
+				const [top, body = top] = found.slice().sort((p, q) => square(q) - square(p))
+				const ring = body.rings[0]
+				const f = frame(top.rings[0], [1, 0]) // u towards the river
+				const a = new Art(f.cx, f.cy)
+				a.block(ring, 0, WALL, METAL, {
+					roof: '#d3d7d9',
+					bands: { from: 0, to: 3.6, colour: '#8e989f' },
+					rows: { at: range(4.6, WALL - 0.5, 1.9), colour: '#b0b7bc', width: 0.22 },
+					posts: [
+						{ from: 0, to: WALL, every: 9, colour: '#aab1b7', width: 0.3 },
+						{ from: 0.3, to: 3.2, every: 9, colour: '#5d6870', width: 2.2 },
+					],
+				})
+				// The roof: its rim, then the curve of it from one long side to the other.
+				const hu = f.L / 2
+				const hv = f.W / 2
+				const rim = box(f, -hu, hu, -hv, hv)
+				a.wall(rim, WALL, WALL + 1.2, '#e3e6e7', { rows: { at: [WALL + 1.2], colour: '#f4f6f6', width: 0.3 } })
+				a.vault(f, [-hu, hu], [-hv, hv], WALL + 1.2, 6, '#d6dbdd', { steps: 18, arcs: 12, flat: 0.7, ribs: 1, lineColour: '#bcc3c7', lineWidth: 0.2, gable: '#b9c0c5' })
+				// The trusses: from a mast at each side, over the roof and clear of it, with hangers down to it.
+				const lines = []
+				const masts = []
+				for (const u of range(-hu + 12, hu - 11, (2 * hu - 24) / 6)) {
+					const arc = range(0, 12, 1).map((k) => {
+						const t = (k / 12) * Math.PI
+						return [u, -(hv - 1) * Math.cos(t), WALL + 1.2 + 10 * Math.pow(Math.sin(t), 0.7)]
+					})
+					lines.push(arc.map(([x, v, h]) => a.at(...f.at(x, v), h)))
+					for (const [x, v, h] of arc.slice(2, -2).filter((_, k) => k % 2 === 0)) lines.push([a.at(...f.at(x, v), h), a.at(...f.at(x, v), h - 3.9)])
+					for (const side of [-1, 1]) masts.push([a.at(...f.at(u, side * (hv - 1)), WALL), a.at(...f.at(u, side * (hv - 1)), WALL + 3)])
+				}
+				a.line(masts, '#eef1f1', 0.8)
+				a.line(lines, '#f7f9f9', 0.45)
+				a.stand(ring)
+				a.stand(rim)
+				return a
+			}
+			// A lower building of glass under a flat white roof: the gallery's lengths and the entrance buildings.
+			const glazed = (b, top) => {
+				const a = new Art(...centroid(b.rings[0]))
+				a.outline(b.rings[0])
+				a.block(b.rings, 0, top, '#86aebf', {
+					glow: GLOW,
+					roof: '#e4e6e4',
+					edge: '#f9faf9',
+					bands: { from: top - 1.2, to: top, colour: '#eceeec' },
+					rows: { at: [top * 0.45], colour: '#dfe9ed', width: 0.25 },
+					posts: { from: 0, to: top - 1.2, every: 3.2, colour: '#dfe9ed', width: 0.25, alpha: 0.85 },
+				})
+				return a
+			}
+			const drawings = [h1, h2, h3, h4].map(hall)
+			for (const g of Object.values(rest)) for (const b of g) drawings.push(glazed(b, 9))
+			// The entrance: a wide flat roof, open below, on slim columns.
+			for (const b of canopy) {
+				const a = new Art(...centroid(b.rings[0]))
+				a.outline(b.rings[0])
+				a.wall(b.rings[0], 0, 0, null, { inside: true, posts: { from: 0, to: 9, every: 9, colour: '#d5d8d6', width: 0.6 } })
+				const lid = (r, h) => r.map((p) => a.at(...p, h))
+				a.wall(b.rings[0], 9, 10.2, '#eceeec', { posts: { from: 0, to: 9, every: 9, colour: '#f3f5f3', width: 0.7 } })
+				a.fill([lid(b.rings[0], 10.2), ...b.rings.slice(1).map((r) => lid(r, 10.2))], '#e9ebe8')
+				a.cast(b.rings[0], 9, 10.2)
+				a.stand(b.rings[0])
+				drawings.push(a)
+			}
+			const A = centroid(h2[0].rings[0])
+			const B = centroid(h3[0].rings[0])
+			return { drawings, label: { x: (A[0] + B[0]) / 2, y: (A[1] + B[1]) / 2, h: 26 } }
+		},
+	},
+	{
+		// The Vodafone building, by Alexandre Burmester: ten floors round two courtyards, each floor a ribbon of
+		// glass between white bands, with the company's red along the top.
+		name: 'Edifício Vodafone',
+		claims: { main: [38.7663, -9.096945] },
+		build({ main }) {
+			const rings = main[0].rings
+			const f = frame(rings[0])
+			const a = new Art(f.cx, f.cy)
+			a.outline(rings[0])
+			const FLOOR = 3.3
+			const FLOORS = 10
+			const TOP = 1 + FLOORS * FLOOR
+			const WHITE_BAND = '#f1f0eb'
+			a.block(rings, 0, TOP, WHITE_BAND, {
+				roof: '#dddcd6',
+				edge: '#fbfaf6',
+				floor: '#d5d9cf',
+				bands: [{ from: 0.5, to: 4, colour: '#62899c', glow: GLOW }, ...range(1, FLOORS - 1, 1).map((k) => ({ from: 1 + k * FLOOR + 1, to: 1 + k * FLOOR + 2.7, colour: '#7da2b3', glow: GLOW }))],
+				rows: { at: [TOP - 0.5], colour: '#d2372c', width: 0.5 },
+				posts: [
+					{ from: 0.5, to: 4, every: 7.2, colour: WHITE_BAND, width: 0.6 },
+					{ from: 4.3, to: TOP - 1, every: 7.2, colour: '#dcdad3', width: 0.22 },
+				],
+			})
+			a.line([[...inset(rings[0], 1.8), inset(rings[0], 1.8)[0]].map((p) => a.at(...p, TOP))], '#c7c5be', 0.25)
+			// On the roof: the lift houses over each wing, and plant in low casings between them.
+			const solid = (r) => r.every((p) => within(rings[0], ...p) && !rings.slice(1).some((yard) => within(inset(yard, -2), ...p)))
+			const houses = [-0.36, 0, 0.36].map((k) => box(f, k * f.L - 7, k * f.L + 7, -5, 5)).filter(solid)
+			const plant = []
+			for (const side of [-1, 1]) for (const u of range(-f.L / 2 + 14, f.L / 2 - 22, 17)) plant.push(box(f, u, u + 8, side * (f.W / 2 - 8) - 2, side * (f.W / 2 - 8) + 2))
+			a.shadowOn(plant.filter(solid), TOP, 2)
+			a.blocks(plant.filter(solid), TOP, TOP + 2, '#c4c7c6', { roof: '#d9dbd9' })
+			for (const r of farFirst(houses, (r) => r[0])) a.block(r, TOP, TOP + 3.6, '#e6e5df', { roof: '#efeee9', edge: '#fbfaf6' })
+			return { drawings: [a], label: { x: f.cx, y: f.cy, h: TOP + 7 } }
+		},
+	},
 ]
+
+// The buildings of the map that hold a point given as [latitude, longitude]: their places in `map.buildings`, the
+// largest first.
+export function buildingsAt(map, [lat, lon]) {
+	const x = (lon - map.origin.lon) * map.metres.lon
+	const y = -(lat - map.origin.lat) * map.metres.lat
+	const hits = []
+	map.buildings.forEach((b, i) => {
+		if (contains(b[1], x, y)) hits.push(i)
+	})
+	return hits.sort((a, b) => Math.abs(area(pairs(map.buildings[b][1]))) - Math.abs(area(pairs(map.buildings[a][1]))))
+}
+// A building of the map as a builder gets it: its height and its rings as points.
+export const footprint = (b) => ({ h: b[0], rings: b.slice(1).map(pairs) })
 
 // Takes the landmarks' buildings out of the map (and the roads they hide), adds their labels, and returns the
 // prepared drawings. `inside(x, y)` says whether a point is on the map.
 export function placeLandmarks(map, inside) {
-	const toMap = ([lat, lon]) => [(lon - map.origin.lon) * map.metres.lon, -(lat - map.origin.lat) * map.metres.lat]
-	const found = (x, y) => {
-		const hits = []
-		map.buildings.forEach((b, i) => {
-			if (contains(b[1], x, y)) hits.push(i)
-		})
-		return hits.sort((a, b) => Math.abs(area(pairs(map.buildings[b][1]))) - Math.abs(area(pairs(map.buildings[a][1]))))
-	}
 	const drawings = []
 	const gone = new Set()
 	const hides = []
@@ -965,10 +895,11 @@ export function placeLandmarks(map, inside) {
 		const fp = {}
 		const used = []
 		let missing = null
-		for (const [key, point] of Object.entries(lm.claims)) {
-			const hits = found(...toMap(point))
-			if (!hits.length) missing = key
-			fp[key] = hits.map((i) => ({ h: map.buildings[i][0], rings: map.buildings[i].slice(1).map(pairs) }))
+		// `extras` are claims the landmark can do without: lesser parts, drawn if the map has them.
+		for (const [key, point] of [...Object.entries(lm.claims), ...Object.entries(lm.extras || {})]) {
+			const hits = buildingsAt(map, point)
+			if (!hits.length && key in lm.claims) missing = key
+			fp[key] = hits.map((i) => footprint(map.buildings[i]))
 			used.push(...hits)
 		}
 		let out = null

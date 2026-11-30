@@ -16,7 +16,9 @@ The idea comes from [tinysfo.com](https://tinysfo.com), which does the same for 
 - The current wind, weather and the runway in use.
 - Cars on the main roads. They are not real cars. There are more of them, and they go slower, at the hours when Lisbon's roads are busy.
 - At night the map gets dark and the runway and taxiway lights come on.
-- Famous places have their own drawings: Torre Vasco da Gama, Ponte Vasco da Gama, MEO Arena, the Oceanário, Gare do Oriente, the São Gabriel and São Rafael towers, the Alvalade and Luz stadiums, and Campo Pequeno.
+- Famous places have their own drawings: Torre Vasco da Gama, Ponte Vasco da Gama, MEO Arena, the Oceanário, Gare do Oriente, the São Gabriel and São Rafael towers, the Alvalade and Luz stadiums, and Campo Pequeno. So do the other buildings of Expo 98: Centro Vasco da Gama, Casino Lisboa, Pavilhão de Portugal, Pavilhão do Conhecimento and FIL, and the Vodafone building beside them.
+- The airport's buildings in detail: the terminals with their glass, roof lights and roof plant, the jet bridges, the hangars with their doors, the car parks with parked cars, the cargo sheds, and the control tower.
+- Trees in the streets, parks and woods, and the footpaths in the parks.
 
 Useful keys: `+` and `-` zoom, the arrow keys move the map, `0` goes back to the start view, `Esc` closes the plane panel.
 
@@ -66,7 +68,10 @@ Everything the browser needs is in `public/`. It draws on canvases and loads not
 | `iso.js` | The angled view |
 | `terrain.js` | The height of the ground and its shading |
 | `buildings.js` | Buildings with walls, roofs and shadows |
+| `art.js` | The kit the drawn buildings are made with: walls, roofs, vaults, round towers |
 | `landmarks.js` | Drawings of famous buildings, in place of plain boxes |
+| `airport.js` | Drawings of the airport's terminals, hangars, car parks and tower |
+| `trees.js` | Where the trees stand and how they are drawn |
 | `planes.js` | Plane shapes, sizes and airline colours |
 | `cars.js` | The made-up cars: how many there are, where they drive and what hides them |
 | `sky.js` | Where the sun is, for day and night |
@@ -137,6 +142,16 @@ The landmark drawings replace the OpenStreetMap buildings they stand on. If a re
 
 A landmark is a flat drawing, not a 3D model. The map is always seen from the same angle and lit from the same side, so each landmark is drawn once for that view: walls in a lit or a shaded tone, round parts as one shape with a blend of light across it, and lines for floors, ribs and cables. Its shadow and its place among the other buildings come from simple blocks on its real footprint.
 
+The airport's buildings are drawn the same way, but by rule instead of by hand. A terminal gets glass walls and a roof with roof lights and plant on it. A jet bridge follows the line the map has for it, from a round head at the terminal to the cab at the plane's door. A hangar gets doors on the walls that face an apron. A car park gets decks and parked cars. A terminal that is still being built stays a plain box.
+
+### The trees
+
+OpenStreetMap has about 17,000 trees in this area, mapped one by one or as rows along streets. The page draws each of them where it is mapped.
+
+Most parks and woods are mapped only as an area, without their trees. The page plants those itself: many trees in a wood, fewer in a park or garden, bushes in scrub. It leaves out roads, paths, water, sports pitches, buildings and the airfield. A park that already has its trees mapped gets no more. The made-up trees stand in the same places every time you open the page.
+
+From far away a tree is a dot. Zoom in and it has a crown, a shadow and a trunk. Pines, cypresses and palms look different from the other trees where the map says what a tree is.
+
 ### The cars
 
 No free service gives the positions of real cars, so the page makes them up. It does not ask any server for them.
@@ -154,6 +169,7 @@ Cars do not stop at lights or for each other. They appear only when you zoom in 
 - The hills are drawn 1.6 times taller than they are, so you can see them.
 - adsb.fi allows its data for personal, non-commercial use.
 - The cars are made up. They show the usual traffic for the hour, not today's traffic.
+- Most trees in parks and woods are made up too. So are the cars in the car parks and the equipment on the terminal roofs.
 - Do not use this for navigation.
 
 ## Where the data comes from
