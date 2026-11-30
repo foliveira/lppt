@@ -17,7 +17,7 @@ import { prepareBuildings, drawBuildings, lightBuildings, walls } from './buildi
 import { placeLandmarks } from './landmarks.js'
 import { placeAirport } from './airport.js'
 import { plantTrees, prepareTrees, drawTrees, drawTreeDots, NEAR } from './trees.js'
-import { busyness, buildNetwork, createTraffic, locate, coveredBy, isHidden } from './cars.js'
+import { busyness, buildNetwork, createTraffic, readFlow, locate, coveredBy, isHidden } from './cars.js'
 import { isGroundVehicle, vehicleKind, KINDS } from './vehicles.js'
 import { placeStations } from './stations.js'
 import { planTrains, trainsAt, carsOf, pointAt, inTunnel, trainLabel, KINDS as TRAIN_KINDS } from './trains.js'
@@ -812,9 +812,13 @@ function applyWeather(data) {
 
 // ---------------------------------------------------------------- cars
 
-// The cars are made up (cars.js): how many and how fast follows the hour in Lisbon, not the real roads. They are
-// drawn above the night's tint, so they are darkened here and carry their own lights.
+// The cars are made up (cars.js): how many and how fast follows the hour in Lisbon and, on the motorways and main
+// roads, the traffic flow that the server passes on from HERE every fifteen minutes. They are drawn above the
+// night's tint, so they are darkened here and carry their own lights.
 let traffic = null
+let roadNet = null
+let flowAt = 0 // when HERE's flow last arrived; 0 while the cars go by the clock alone
+const FLOW_KEPT = 20 * 60000
 let covered = null
 let busy = 0
 const carAt = {}
@@ -822,9 +826,21 @@ const carAt = {}
 function startCars(hidden) {
 	covered = hidden
 	if (params.get('cars') === 'off' || !map.roadInfo) return
-	traffic = createTraffic(buildNetwork(map.roads, map.roadInfo))
+	roadNet = buildNetwork(map.roads, map.roadInfo)
+	traffic = createTraffic(roadNet)
 	busy = busyness()
 	traffic.fill(busy)
+}
+
+// HERE's flow as the server trims it: one row for each stretch, [speed, free, jam, lat, lon, lat, lon, ...].
+function applyTraffic(data) {
+	if (!roadNet || params.get('traffic') === 'off' || !Array.isArray(data?.roads)) return
+	const roads = data.roads.map((row) => {
+		const p = []
+		for (let i = 3; i + 1 < row.length; i += 2) p.push(...project(row[i], row[i + 1]))
+		return { speed: row[0], jam: row[2], p }
+	})
+	flowAt = readFlow(roadNet, roads) ? Date.now() : 0
 }
 
 // Heights in metres, for the models below and their shadows.
@@ -2059,9 +2075,14 @@ function startPolling() {
 	if (polling) return
 	let weatherAt = 0
 	let metroAt = 0
+	let trafficAt = 0
 	const tick = async () => {
 		if (document.hidden) return
 		applyAircraft(await getJson('/api/aircraft'))
+		if (roadNet && Date.now() - trafficAt > 5 * 60000) {
+			trafficAt = Date.now()
+			applyTraffic(await getJson('/api/traffic'))
+		}
 		if (metro && Date.now() - metroAt > 15000) {
 			metroAt = Date.now()
 			applyMetro(await getJson('/api/metro'))
@@ -2093,6 +2114,7 @@ function connect() {
 	stream.addEventListener('aircraft', parsed(applyAircraft))
 	stream.addEventListener('weather', parsed(applyWeather))
 	stream.addEventListener('metro', parsed(applyMetro))
+	stream.addEventListener('traffic', parsed(applyTraffic))
 	// The browser reconnects by itself after an error. A stream that keeps failing without ever delivering (a proxy
 	// that will not pass it, say) is given up on.
 	stream.onerror = () => {
@@ -2132,6 +2154,11 @@ function frame(time) {
 		$('clock').textContent = clock.format(new Date())
 		updateNight()
 		busy = busyness()
+		// HERE's flow is not believed for long after the server stops sending it.
+		if (flowAt && Date.now() - flowAt > FLOW_KEPT) {
+			readFlow(roadNet, null)
+			flowAt = 0
+		}
 		if (selected) updatePlanePanel()
 	}
 	moveClouds(dt)

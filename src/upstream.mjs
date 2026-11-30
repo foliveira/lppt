@@ -7,7 +7,7 @@ const RADIUS_NM = 7
 const UA = 'airport-map/0.1'
 
 // How long each answer may be reused, in seconds.
-export const TTL = { aircraft: 2, weather: 300, flight: 6 * 3600, metro: 15 }
+export const TTL = { aircraft: 2, weather: 300, flight: 6 * 3600, metro: 15, traffic: 900 }
 
 // A callsign as transponders send it. They pad it to eight characters with '@', which stands for a blank, so an
 // aircraft that sends none arrives as '@@@@@@@@'. Both are read as spaces and trimmed away.
@@ -238,6 +238,58 @@ export function metroLoader({ key, secret }) {
 		const body = await res.json()
 		const clean = body?.codigo === '200' ? cleanMetro(body.resposta) : null
 		if (!clean) throw new Error('api.metrolisboa.pt sent no waiting times')
+		return clean
+	}
+}
+
+// ---------------------------------------------------------------- road traffic from HERE
+
+const HERE_FLOW = 'https://data.traffic.hereapi.com/v7/flow'
+// The map's own box (BBOX in scripts/build-map.mjs).
+const ROADS = { w: -9.1875, s: 38.735, e: -9.085, n: 38.815 }
+
+// HERE's traffic flow, trimmed. Upstream each result is a stretch of road in one direction, with its shape as a
+// chain of links and how the traffic on it is moving. Here each link is a row [speed, free, jam, lat, lon, lat,
+// lon, ...]: `speed` is how fast the traffic is going and `free` how fast it goes on an empty road, both in metres
+// a second, and `jam` is HERE's jam factor from 0 (flowing freely) to 10 (closed). The points run the way the
+// traffic does. Stretches HERE is only guessing at (a confidence under 0.5, which means it is quoting the speed
+// limit) are left out, and so is every value that is not of the expected kind. Returns null if `results` is not a
+// list at all.
+const MAX_ROWS = 8000
+export function cleanTraffic(results, now = Date.now()) {
+	if (!Array.isArray(results) || results.length > 20000) return null
+	const number = (v) => typeof v === 'number' && Number.isFinite(v)
+	const r1 = (v) => Math.round(v * 10) / 10
+	const r5 = (v) => Math.round(v * 1e5) / 1e5
+	const roads = []
+	for (const result of results) {
+		const flow = result?.currentFlow
+		const links = result?.location?.shape?.links
+		if (!flow || typeof flow !== 'object' || !Array.isArray(links)) continue
+		const closed = flow.traversability === 'closed'
+		if (!closed && !(number(flow.speed) && flow.speed >= 0 && number(flow.freeFlow) && flow.freeFlow > 0 && number(flow.jamFactor))) continue
+		if (!closed && number(flow.confidence) && flow.confidence < 0.5) continue
+		const head = closed ? [0, number(flow.freeFlow) && flow.freeFlow > 0 ? r1(Math.min(flow.freeFlow, 70)) : 0, 10] : [r1(Math.min(flow.speed, 70)), r1(Math.min(flow.freeFlow, 70)), r1(Math.min(10, Math.max(0, flow.jamFactor)))]
+		for (const link of links) {
+			if (!Array.isArray(link?.points) || link.points.length > 500) continue
+			const row = [...head]
+			for (const p of link.points) if (number(p?.lat) && number(p?.lng) && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180) row.push(r5(p.lat), r5(p.lng))
+			if (row.length >= 7 && roads.length < MAX_ROWS) roads.push(row)
+		}
+	}
+	return { now, roads }
+}
+
+// Makes the function that asks HERE how the traffic is moving on the bigger roads of the map. `key` is the API key
+// of an application on the HERE platform (see docs/cars.md).
+export function trafficLoader({ key }) {
+	const url = `${HERE_FLOW}?in=bbox:${ROADS.w},${ROADS.s},${ROADS.e},${ROADS.n}&locationReferencing=shape&functionalClasses=1,2,3,4&apiKey=${encodeURIComponent(key)}`
+	return async function loadTraffic() {
+		const res = await fetch(url, { headers: { 'user-agent': UA, accept: 'application/json' }, signal: AbortSignal.timeout(15000) })
+		// Neither the address nor the answer's body is put in the error: the address holds the key.
+		if (!res.ok) throw Object.assign(new Error(`data.traffic.hereapi.com answered ${res.status}`), { status: res.status })
+		const clean = cleanTraffic((await res.json())?.results)
+		if (!clean) throw new Error('data.traffic.hereapi.com sent no traffic')
 		return clean
 	}
 }

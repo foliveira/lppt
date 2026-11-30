@@ -16,7 +16,7 @@ The idea comes from [TinySFO](https://tinysfo.com), but Live LPPT was built from
 - The current wind, weather and the runway in use. At night the map gets dark and the runway and taxiway lights come on.
 - Drawings of Lisbon's landmarks, the Expo 98 buildings, the hospital and universities, and the airport's terminals, hangars, car parks and tower.
 - Trees in the streets, parks and woods.
-- Made-up cars on the main roads, busier at Lisbon's rush hours.
+- Made-up cars on the main roads, busier at Lisbon's rush hours. On the motorways and main roads they slow down and queue where the real traffic does.
 - CP and Fertagus trains, estimated from the timetables, and the Metro's trains, placed from the Metro's waiting times.
 
 The `L` key shows the names of places, buildings and stations. The page is in English, or in European Portuguese when the browser lists Portuguese before English. Do not use this for navigation.
@@ -52,6 +52,7 @@ The page has the same list, under "Acknowledgements" in the side panel.
 - Plane positions: [adsb.fi](https://adsb.fi). It allows its data for personal, non-commercial use. [adsb.lol](https://adsb.lol) (ODbL) is the backup.
 - Routes and plane details: [adsbdb](https://www.adsbdb.com).
 - Metro waiting times: [Metropolitano de Lisboa](https://www.metrolisboa.pt), through its `EstadoServicoML` API.
+- Road traffic: [HERE](https://www.here.com), through its Traffic API.
 - Weather and METAR: [aviationweather.gov](https://aviationweather.gov), from the Aviation Weather Center of NOAA in the United States.
 - Day and night: the page works out where the sun is. It uses the short formulas of the Astronomical Almanac.
 
@@ -65,7 +66,7 @@ The page has the same list, under "Acknowledgements" in the side panel.
 
 - The trains are estimated from the usual timetables of CP and Fertagus. Nobody tracks them, so a late or cancelled train still shows on time.
 - The Metro's trains are placed from the waiting times the Metro gives, so a train is where those times say it should be, not where a sensor saw it. Between two stations its place is an estimate.
-- The cars on the roads are made up. How many there are and how fast they go follow the usual traffic in Lisbon for the hour, not today's traffic.
+- The cars on the roads are made up. On the motorways and main roads, how many there are and how fast they go follow the traffic HERE measured in the last 15 minutes. On the streets, and everywhere when HERE gives nothing, they follow the usual traffic in Lisbon for the hour.
 - Most trees in parks and woods are made up. So are the cars in the car parks and the equipment on the terminal roofs.
 - If OpenStreetMap has no height for a building, the height is a guess from the kind of building and its size.
 - The landmarks, the airport buildings and the stations are drawings made for this site. They stand where the real buildings stand, but the details are not exact.

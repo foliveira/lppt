@@ -17,7 +17,7 @@ Everything the browser needs is in `public/`. It draws on canvases and loads not
 | `airport.js` | Drawings of the airport's terminals, hangars, car parks and tower |
 | `trees.js` | Where the trees stand and how they are drawn |
 | `planes.js` | Plane shapes, sizes and airline colours |
-| `cars.js` | The made-up cars: how many there are, where they drive and what hides them |
+| `cars.js` | The made-up cars: how many there are, where they drive, how the real traffic changes them and what hides them |
 | `vehicles.js` | Tells the airport's vehicles in the feed from the planes, and which kind each is drawn as |
 | `trains.js` | The trains: the railways as a network, the lines and their usual timetables, and where each train is at a given time |
 | `metro.js` | The Metro's trains: the four lines and their stations, and where each train is, worked out from the waiting times |

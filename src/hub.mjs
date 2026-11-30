@@ -1,6 +1,7 @@
 // The one place that talks to the upstream services. However many browsers are watching, a Hub asks adsb.fi once
 // every two seconds and the weather service once every five minutes, and hands each answer to every subscriber.
 // Where the Metro's key is set, it also asks the Metro for its waiting times every fifteen seconds.
+// Where HERE's key is set, it asks HERE how the road traffic is moving every fifteen minutes.
 // With nobody watching it asks for nothing. The Node server holds one Hub in memory; on Cloudflare one Durable
 // Object holds the only Hub for the whole world (see worker.mjs).
 import { TTL, loadAircraft, loadWeather, loadFlight } from './upstream.mjs'
@@ -11,6 +12,8 @@ export class Hub {
 	weather = { value: null, at: 0, pending: null }
 	metro = { value: null, at: 0, pending: null }
 	metroNotBefore = 0
+	traffic = { value: null, at: 0, pending: null }
+	trafficNotBefore = 0
 	flights = new Map()
 	timer = null
 
@@ -23,10 +26,21 @@ export class Hub {
 	// `onDemand(wanted)` is called when the first watcher arrives and when the last one leaves.
 	// `feederPresent()` says whether something is connected that pushes snapshots in (see push below).
 	// `loadMetro()` asks the Metro for its waiting times (metroLoader in upstream.mjs); without it there is no Metro.
-	constructor({ onDemand = () => {}, feederPresent = () => false, loadMetro = null } = {}) {
+	// `loadTraffic()` asks HERE for the road traffic (trafficLoader in upstream.mjs); without it the cars go by the
+	// clock alone. `keepTraffic(value, at)` is called with each new answer, for a host that can put it away and
+	// hand it back through restoreTraffic after a restart.
+	constructor({ onDemand = () => {}, feederPresent = () => false, loadMetro = null, loadTraffic = null, keepTraffic = () => {} } = {}) {
 		this.onDemand = onDemand
 		this.feederPresent = feederPresent
 		this.loadMetro = loadMetro
+		this.loadTraffic = loadTraffic
+		this.keepTraffic = keepTraffic
+	}
+
+	// The road traffic as it was last answered, and when. On Cloudflare the object that holds the Hub leaves memory
+	// soon after the last watcher does; without this, every visitor to an empty site would cost a request to HERE.
+	restoreTraffic(value, at) {
+		if (value && typeof at === 'number' && at > this.traffic.at) this.traffic = { value, at, pending: null }
 	}
 
 	#checkDemand() {
@@ -51,7 +65,8 @@ export class Hub {
 	}
 
 	// `send(event, value)` is called with 'aircraft' every two seconds, with 'weather' when it is refreshed, and
-	// with 'metro' every fifteen seconds where there is a Metro.
+	// with 'metro' every fifteen seconds where there is a Metro, and with 'traffic' every fifteen minutes where
+	// there is a key for HERE.
 	// Returns the function that ends the subscription.
 	subscribe(send) {
 		this.subscribers.add(send)
@@ -60,6 +75,7 @@ export class Hub {
 		if (this.aircraft.value && Date.now() - this.aircraft.at < 5000) send('aircraft', this.aircraft.value)
 		// The Metro's times count down from when they were asked for, so an answer kept for some seconds says how many.
 		if (this.metro.value && Date.now() - this.metro.at < 2 * TTL.metro * 1000) send('metro', { ...this.metro.value, late: Date.now() - this.metro.at })
+		if (this.traffic.value && Date.now() - this.traffic.at < 2 * TTL.traffic * 1000) send('traffic', this.traffic.value)
 		this.#checkDemand()
 		if (!this.timer) this.#round()
 		return () => {
@@ -103,6 +119,13 @@ export class Hub {
 				() => {
 					this.metroNotBefore = Date.now() + 60000
 				},
+			)
+		}
+		if (this.loadTraffic && !this.traffic.pending && Date.now() - this.traffic.at >= TTL.traffic * 1000 && Date.now() >= this.trafficNotBefore) {
+			// Not awaited. HERE counts every request, so after a failure it is left alone for five minutes.
+			this.#refreshTraffic().then(
+				(value) => this.#broadcast('traffic', value),
+				() => {},
 			)
 		}
 		if (!this.#fed()) {
@@ -168,6 +191,30 @@ export class Hub {
 			}
 		}
 		return { ...this.metro.value, late: Date.now() - this.metro.at }
+	}
+
+	async #refreshTraffic() {
+		try {
+			const value = await this.#refresh(this.traffic, this.loadTraffic)
+			// Putting it away is the host's business, and its failure is not the traffic's.
+			try {
+				await this.keepTraffic(value, this.traffic.at)
+			} catch {}
+			return value
+		} catch (err) {
+			this.trafficNotBefore = Date.now() + 300000
+			throw err
+		}
+	}
+	// The road traffic, or null where there is no key for HERE, HERE is failing, or its last answer is too old.
+	async trafficNow() {
+		if (!this.loadTraffic) return null
+		if (!(this.traffic.value && Date.now() - this.traffic.at < TTL.traffic * 1000) && Date.now() >= this.trafficNotBefore && !this.traffic.pending) {
+			try {
+				await this.#refreshTraffic()
+			} catch {}
+		}
+		return this.traffic.value && Date.now() - this.traffic.at < 2 * TTL.traffic * 1000 ? this.traffic.value : null
 	}
 
 	// Route and airframe for one aircraft, asked for once and kept for six hours. Only aircraft in the current

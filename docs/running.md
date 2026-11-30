@@ -12,6 +12,8 @@ Then open http://localhost:8020. Set `PORT` to use another port.
 
 The Metro's trains need a key for the Metro's API. Set `ML_KEY` and `ML_SECRET` in the environment, or in a file named `.env` beside `server.mjs`. See [The Metro](metro.md) for how to get one. Without them there are no Metro trains and the rest of the site works as before.
 
+The cars follow the real traffic if you set `HERE_KEY`, in the same way. See [The cars](cars.md) for how to get one. Without it the cars follow the clock.
+
 ## The tests
 
 ```
@@ -34,7 +36,7 @@ The settings are in `wrangler.jsonc`. The site is served at `lppt.live`. For thi
 
 `npm run dev:worker` runs the Cloudflare version on your computer, on port 8787.
 
-On Cloudflare the planes come from the [feeder](feeder.md), which needs the `FEED_TOKEN` secret. The Metro needs the `ML_KEY` and `ML_SECRET` secrets.
+On Cloudflare the planes come from the [feeder](feeder.md), which needs the `FEED_TOKEN` secret. The Metro needs the `ML_KEY` and `ML_SECRET` secrets. The real road traffic needs the `HERE_KEY` secret.
 
 ## The page's options
 
@@ -46,6 +48,7 @@ The address takes these options:
 |---|---|
 | `?sky=night`, `?sky=day` | Force night or day |
 | `?cars=off` | Hide the cars |
+| `?traffic=off` | Make the cars follow the clock only, not the real traffic |
 | `?trains=off` | Hide the trains |
 | `?metro=off` | Hide the Metro's trains |
 | `?labels=on` | Start with the names showing |
