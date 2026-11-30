@@ -229,10 +229,14 @@ for (const el of els) {
 		else if (aero === 'windsock') out.windsocks.push([r1(p[0]), r1(p[1])])
 		else if (t.natural === 'tree' && inBox(p)) out.trees.push(Math.round(p[0]), Math.round(p[1]), treeKind(t))
 		else if ((t.railway === 'station' || t.railway === 'halt') && inBox(p)) {
-			// A halt is a station without points or signals of its own, which is no difference on this map.
 			const station = { x: r1(p[0]), y: r1(p[1]), name: t.name }
 			if (t.station === 'subway') out.metroStations.push(station)
-			else out.railStations.push(station)
+			else {
+				// A halt is a station without points or signals of its own: public/stations.js draws it with shelters
+				// in place of canopies.
+				if (t.railway === 'halt') station.halt = 1
+				out.railStations.push(station)
+			}
 		}
 		continue
 	}
