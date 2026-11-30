@@ -21,7 +21,7 @@ async function sameSecret(a, b) {
 // cannot be used to get past the cache. null for an address that is not cached, false for a flight lookup with bad
 // parameters.
 export function cacheKey(url) {
-	if (url.pathname === '/api/aircraft' || url.pathname === '/api/weather') return new URL(url.pathname, url.origin)
+	if (url.pathname === '/api/aircraft' || url.pathname === '/api/weather' || url.pathname === '/api/metro') return new URL(url.pathname, url.origin)
 	if (url.pathname !== '/api/flight') return null
 	const query = flightQuery(url.searchParams)
 	return query ? new URL(`/api/flight?hex=${query.hex}&callsign=${query.callsign}`, url.origin) : false

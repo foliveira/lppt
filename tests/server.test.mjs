@@ -210,6 +210,12 @@ describe('server.mjs: API', { timeout: 10_000 }, () => {
 		assert.deepEqual(json(flight), { aircraft: { type: 'A320 251N', manufacturer: 'Airbus', reg: 'CS-TVA' }, route: null })
 	})
 
+	test('has no Metro to give when the Metro cannot be reached or no key is set', async () => {
+		const metro = await ask('/api/metro')
+		assert.equal(metro.status, 200)
+		assert.equal(metro.body, 'null')
+	})
+
 	test('streams server-sent events', async () => {
 		const { status, headers, text } = await new Promise((resolve, reject) => {
 			const req = request({ host: HOST, port, path: '/api/stream', agent: false }, (res) => {

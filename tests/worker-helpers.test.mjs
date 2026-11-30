@@ -41,6 +41,7 @@ describe('cacheKey', () => {
 		assert.equal(key('/api/aircraft').href, 'https://lppt.live/api/aircraft')
 		assert.equal(key('/api/aircraft?bust=1&x=2').href, 'https://lppt.live/api/aircraft')
 		assert.equal(key('/api/weather?t=123#frag').href, 'https://lppt.live/api/weather')
+		assert.equal(key('/api/metro?x=1').href, 'https://lppt.live/api/metro')
 	})
 
 	test('keys a flight lookup on its normalised parameters alone', () => {

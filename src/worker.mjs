@@ -6,7 +6,7 @@
 // to every connected browser over a server-sent event stream. So adsb.fi sees one request every two seconds from
 // this site while anyone is watching, and none when nobody is.
 import { DurableObject } from 'cloudflare:workers'
-import { TTL, flightQuery, cleanSnapshot } from './upstream.mjs'
+import { TTL, flightQuery, cleanSnapshot, metroLoader } from './upstream.mjs'
 import { Hub, sse } from './hub.mjs'
 import { cacheKey, feederAllowed } from './worker-helpers.mjs'
 
@@ -20,6 +20,8 @@ export class FeedHub extends DurableObject {
 			// The feeder fetches from adsb.fi only while somebody is watching, so it is told when that starts and stops.
 			onDemand: (wanted) => this.tellFeeders(wanted ? 'start' : 'stop'),
 			feederPresent: () => this.ctx.getWebSockets('feeder').length > 0,
+			// The Metro's trains, where the secrets ML_KEY and ML_SECRET are set (see the README).
+			loadMetro: env.ML_KEY && env.ML_SECRET ? metroLoader({ key: env.ML_KEY, secret: env.ML_SECRET }) : null,
 		})
 		// The feeder's keep-alive is answered without waking this object, so an idle feeder connection costs nothing.
 		this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
@@ -72,6 +74,7 @@ export class FeedHub extends DurableObject {
 			// Two seconds in a cache, so a browser polling this (or anything hammering it) mostly stops at the edge.
 			if (url.pathname === '/api/aircraft') return json(await this.hub.aircraftNow(), 200, `public, max-age=${TTL.aircraft}`)
 			if (url.pathname === '/api/weather') return json(await this.hub.weatherNow(), 200, 'public, max-age=60')
+			if (url.pathname === '/api/metro') return json(await this.hub.metroNow(), 200, 'public, max-age=5')
 			if (url.pathname === '/api/flight') {
 				const query = flightQuery(url.searchParams)
 				if (!query) return json({ error: 'bad hex or callsign' }, 400)
