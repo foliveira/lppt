@@ -18,6 +18,7 @@ import { placeLandmarks } from './landmarks.js'
 import { placeAirport } from './airport.js'
 import { plantTrees, prepareTrees, drawTrees, drawTreeDots, NEAR } from './trees.js'
 import { busyness, buildNetwork, createTraffic, locate, coveredBy, isHidden } from './cars.js'
+import { isGroundVehicle, vehicleKind, KINDS } from './vehicles.js'
 import { placeStations } from './stations.js'
 import { planTrains, trainsAt, carsOf, pointAt, inTunnel, trainName } from './trains.js'
 import { setTerrain, elevation, warp, unwarp, densify, groundPath, hillshade, UP, highest } from './terrain.js'
@@ -812,15 +813,15 @@ let busy = 0
 const carAt = {}
 
 function startCars(hidden) {
+	covered = hidden
 	if (params.get('cars') === 'off' || !map.roadInfo) return
 	traffic = createTraffic(buildNetwork(map.roads, map.roadInfo))
-	covered = hidden
 	busy = busyness()
 	traffic.fill(busy)
 }
 
 // Heights in metres, for the models below and their shadows.
-const VEHICLE_HEIGHT = { car: 1.45, taxi: 1.65, lorry: 3.8, bus: 3.1 }
+const VEHICLE_HEIGHT = { car: 1.45, taxi: 1.65, lorry: 3.8, bus: 3.1, 'apron-bus': KINDS['apron-bus'].tall, ops: KINDS.ops.tall, tug: KINDS.tug.tall }
 const TAXI_SIGN = '#f3f0e2'
 const GLASS = '#39454f'
 const LORRY_CAB = '#3d5a78'
@@ -909,6 +910,35 @@ function drawVehicle(c, car, v, dark) {
 		box(-h, h, w, 0, VEHICLE_HEIGHT.bus, car.colour, { band: [1.35, 2.55] })
 		return
 	}
+	if (car.kind === 'apron-bus') {
+		// Low floor, glass from knee height nearly to the roof, a stripe of colour under the glass.
+		box(-h, h, w, 0, car.tall, car.colour, { band: [0.75, 2.6], stripe: [0.35, 0.6, car.stripe], roof: '#d6d9d8' })
+		return
+	}
+	if (car.kind === 'ops') {
+		// A small van: the body, the cabin with glass all round, and the light bar across the roof.
+		box(-h, h, w, 0, 0.85, car.colour)
+		box(-h * 0.7, h * 0.45, w * 0.9, 0.85, car.tall - 0.12, car.colour, { ends: GLASS, sides: GLASS })
+		box(-h * 0.05, h * 0.15, w * 0.7, car.tall - 0.12, car.tall, '#e8862a')
+		return
+	}
+	if (car.kind === 'tug') {
+		// A low bonnet in front, and at the back the driver's seat under a thin canopy held up by the seat's back.
+		const body = () => box(-h * 0.1, h, w, 0, 0.9, car.colour)
+		const cab = () => {
+			box(-h, -h * 0.1, w, 0, 0.55, '#4d5358')
+			box(-h * 0.95, -h * 0.82, w * 0.45, 0.55, car.tall - 0.1, '#3a3f44')
+			box(-h, h * 0.05, w, car.tall - 0.1, car.tall, '#e8862a')
+		}
+		if (nearFront) {
+			cab()
+			body()
+		} else {
+			body()
+			cab()
+		}
+		return
+	}
 	// A car: the body, and the cabin on it with glass all round and the roof (green on a taxi) on top. A taxi also
 	// carries its sign on the roof.
 	box(-h, h, w, 0, 0.8, car.colour)
@@ -916,90 +946,119 @@ function drawVehicle(c, car, v, dark) {
 	if (car.kind === 'taxi') box(-h * 0.2, h * 0.02, w * 0.4, VEHICLE_HEIGHT.car, VEHICLE_HEIGHT.taxi, TAXI_SIGN)
 }
 
-function drawCars(dt) {
+// One vehicle at (x, y), going along (ux, uy): a dot from far away; close up, boxes with a shadow, and at night its
+// lamps.
+function drawOneVehicle(c, car, x, y, ux, uy, alpha, time) {
+	const z = cam.z
+	const [ma, mb, mc, md] = M
+	const dark = night * 0.7
+	const lit = night > 0.35
+	const [sx, sy] = toScreen(x, y)
+	// One metre forwards and one metre to the right, on screen.
+	const fx = (ma * ux + mc * uy) * z
+	const fy = (mb * ux + md * uy) * z
+	const rx = (-ma * uy + mc * ux) * z
+	const ry = (-mb * uy + md * ux) * z
+	const long = car.len * z
+	c.globalAlpha = alpha
+	if (long < 5) {
+		// A dot. At night it is the car's lights: white coming towards the viewer, red going away.
+		const r = Math.max(0.75, car.wid * z * 0.5)
+		c.fillStyle = lit ? (car.beacon ? '#ffab3a' : fy > 0 ? '#fff0c2' : '#ff5b47') : car.colour
+		c.fillRect(sx - r, sy - r, 2 * r, 2 * r)
+		if (!lit && dark) {
+			c.fillStyle = `rgb(14 20 44 / ${dark})`
+			c.fillRect(sx - r, sy - r, 2 * r, 2 * r)
+		}
+		return
+	}
+	const h = car.len / 2
+	const w = car.wid / 2
+	const up = LIFT * z
+	const tall = VEHICLE_HEIGHT[car.kind]
+	// Its shadow, a little to the east as every shadow on the map: the footprint swept along the shadow of the
+	// vehicle's height.
+	c.fillStyle = `rgb(40 30 24 / ${0.22 * (1 - night)})`
+	const ox = (ma * SHADOW[0] + mc * SHADOW[1]) * z * tall
+	const oy = (mb * SHADOW[0] + md * SHADOW[1]) * z * tall
+	c.beginPath()
+	for (let i = 0; i <= 4; i++) {
+		const px = sx + (ox * i) / 4
+		const py = sy + (oy * i) / 4
+		c.moveTo(px - fx * h + rx * w, py - fy * h + ry * w)
+		c.lineTo(px + fx * h + rx * w, py + fy * h + ry * w)
+		c.lineTo(px + fx * h - rx * w, py + fy * h - ry * w)
+		c.lineTo(px - fx * h - rx * w, py - fy * h - ry * w)
+	}
+	c.fill()
+	drawVehicle(c, car, { sx, sy, fx, fy, rx, ry, up, ux, uy }, dark)
+	if (lit) {
+		c.globalAlpha = alpha * night
+		// The beam on the road ahead, the headlights and the tail lights.
+		c.fillStyle = 'rgb(255 236 180 / 0.16)'
+		c.beginPath()
+		c.moveTo(sx + fx * h, sy + fy * h)
+		c.lineTo(sx + fx * (h + 16) + rx * 3.2, sy + fy * (h + 16) + ry * 3.2)
+		c.lineTo(sx + fx * (h + 16) - rx * 3.2, sy + fy * (h + 16) - ry * 3.2)
+		c.fill()
+		// The lamps, on whichever end of the vehicle faces the viewer, at the height of its bumper.
+		const r = Math.max(0.7, 0.22 * z)
+		const ahead = ux * VIEWER[0] + uy * VIEWER[1] > 0 ? 1 : -1
+		const lamp = 0.65 * up
+		c.fillStyle = ahead > 0 ? '#fff3cf' : '#ff4a38'
+		for (const side of [-0.7, 0.7]) c.fillRect(sx + fx * h * ahead + rx * w * side - r, sy + fy * h * ahead + ry * w * side - lamp - r, 2 * r, 2 * r)
+		if (car.kind === 'taxi') {
+			// The roof sign, lit.
+			const ay = sy - fy * h * 0.09 - VEHICLE_HEIGHT.taxi * up
+			c.fillStyle = '#fff6d8'
+			c.fillRect(sx - fx * h * 0.09 - 1.4 * r, ay - r, 2.8 * r, 1.6 * r)
+		}
+	}
+	if (car.beacon && z > 0.4) {
+		// The amber light on the roof, turning: it flashes day and night.
+		if ((time + car.phase) % 900 < 160) {
+			c.globalAlpha = alpha
+			const r = Math.max(1.2, 0.35 * z)
+			const by = sy - (car.tall + 0.15) * up
+			c.fillStyle = 'rgb(255 170 50 / 0.35)'
+			c.beginPath()
+			c.arc(sx, by, r * 3, 0, Math.PI * 2)
+			c.fill()
+			c.fillStyle = '#ffc14d'
+			c.fillRect(sx - r, by - r, 2 * r, 2 * r)
+		}
+	}
+}
+
+function drawCars(dt, time) {
 	const c = ctxCars
 	screen(c)
 	c.clearRect(0, 0, W, H)
 	drawTrains(c)
-	if (!traffic) return
-	traffic.step(dt, busy)
-	const z = cam.z
+	if (traffic) traffic.step(dt, busy)
 	// Too small to see from far away: they fade in as the view comes closer.
-	const near = clamp((z - 0.13) / 0.09, 0, 1)
+	const near = clamp((cam.z - 0.13) / 0.09, 0, 1)
 	if (!near) return
 	const view = worldView()
-	const [ma, mb, mc, md] = M
-	const dark = night * 0.7
-	const lit = night > 0.35
+	const inView = (x, y) => x >= view.x0 - 20 && x <= view.x1 + 20 && y >= view.y0 - 20 && y <= view.y1 + 20 && onIsland(x, y)
+	// The airport's own vehicles, where the feed puts them, turned to where they last went.
+	for (const v of vehicles.values()) {
+		if (v.hdg === null) continue
+		v.shown = clamp(v.shown + (covered?.(v.x, v.y) ? -1 : 1) * dt * 6, 0, 1)
+		if (!inView(v.x, v.y) || v.shown * near < 0.03) continue
+		drawOneVehicle(c, v, v.x, v.y, Math.sin(v.hdg * rad), -Math.cos(v.hdg * rad), v.shown * near, time)
+	}
+	c.globalAlpha = 1
+	if (!traffic) return
 	for (const car of traffic.cars) {
 		locate(car, carAt)
 		const { x, y, ux, uy } = carAt
 		// Behind a building the car is still there, but must not be drawn over the wall.
 		car.shown = clamp(car.shown + (isHidden(car, covered) ? -1 : 1) * dt * 6, 0, 1)
-		if (x < view.x0 - 20 || x > view.x1 + 20 || y < view.y0 - 20 || y > view.y1 + 20 || !onIsland(x, y)) continue
+		if (!inView(x, y)) continue
 		const alpha = car.fade * car.shown * near
 		if (alpha < 0.03) continue
-		const [sx, sy] = toScreen(x, y)
-		// One metre forwards and one metre to the right, on screen.
-		const fx = (ma * ux + mc * uy) * z
-		const fy = (mb * ux + md * uy) * z
-		const rx = (-ma * uy + mc * ux) * z
-		const ry = (-mb * uy + md * ux) * z
-		const long = car.len * z
-		c.globalAlpha = alpha
-		if (long < 5) {
-			// A dot. At night it is the car's lights: white coming towards the viewer, red going away.
-			const r = Math.max(0.75, car.wid * z * 0.5)
-			c.fillStyle = lit ? (fy > 0 ? '#fff0c2' : '#ff5b47') : car.colour
-			c.fillRect(sx - r, sy - r, 2 * r, 2 * r)
-			if (!lit && dark) {
-				c.fillStyle = `rgb(14 20 44 / ${dark})`
-				c.fillRect(sx - r, sy - r, 2 * r, 2 * r)
-			}
-			continue
-		}
-		const h = car.len / 2
-		const w = car.wid / 2
-		const up = LIFT * z
-		const tall = VEHICLE_HEIGHT[car.kind]
-		// Its shadow, a little to the east as every shadow on the map: the footprint swept along the shadow of the
-		// vehicle's height.
-		c.fillStyle = `rgb(40 30 24 / ${0.22 * (1 - night)})`
-		const ox = (ma * SHADOW[0] + mc * SHADOW[1]) * z * tall
-		const oy = (mb * SHADOW[0] + md * SHADOW[1]) * z * tall
-		c.beginPath()
-		for (let i = 0; i <= 4; i++) {
-			const px = sx + (ox * i) / 4
-			const py = sy + (oy * i) / 4
-			c.moveTo(px - fx * h + rx * w, py - fy * h + ry * w)
-			c.lineTo(px + fx * h + rx * w, py + fy * h + ry * w)
-			c.lineTo(px + fx * h - rx * w, py + fy * h - ry * w)
-			c.lineTo(px - fx * h - rx * w, py - fy * h - ry * w)
-		}
-		c.fill()
-		drawVehicle(c, car, { sx, sy, fx, fy, rx, ry, up, ux, uy }, dark)
-		if (lit) {
-			c.globalAlpha = alpha * night
-			// The beam on the road ahead, the headlights and the tail lights.
-			c.fillStyle = 'rgb(255 236 180 / 0.16)'
-			c.beginPath()
-			c.moveTo(sx + fx * h, sy + fy * h)
-			c.lineTo(sx + fx * (h + 16) + rx * 3.2, sy + fy * (h + 16) + ry * 3.2)
-			c.lineTo(sx + fx * (h + 16) - rx * 3.2, sy + fy * (h + 16) - ry * 3.2)
-			c.fill()
-			// The lamps, on whichever end of the vehicle faces the viewer, at the height of its bumper.
-			const r = Math.max(0.7, 0.22 * z)
-			const ahead = ux * VIEWER[0] + uy * VIEWER[1] > 0 ? 1 : -1
-			const lamp = 0.65 * up
-			c.fillStyle = ahead > 0 ? '#fff3cf' : '#ff4a38'
-			for (const side of [-0.7, 0.7]) c.fillRect(sx + fx * h * ahead + rx * w * side - r, sy + fy * h * ahead + ry * w * side - lamp - r, 2 * r, 2 * r)
-			if (car.kind === 'taxi') {
-				// The roof sign, lit.
-				const ay = sy - fy * h * 0.09 - VEHICLE_HEIGHT.taxi * up
-				c.fillStyle = '#fff6d8'
-				c.fillRect(sx - fx * h * 0.09 - 1.4 * r, ay - r, 2.8 * r, 1.6 * r)
-			}
-		}
+		drawOneVehicle(c, car, x, y, ux, uy, alpha, time)
 	}
 	c.globalAlpha = 1
 }
@@ -1163,6 +1222,9 @@ function drawTrainLabels(c) {
 // ---------------------------------------------------------------- aircraft
 
 const planes = new Map()
+// The airport's vehicles that carry a transponder (vehicles.js). They are placed like the aircraft but drawn with the
+// cars, and are not listed.
+const vehicles = new Map()
 let clockOffset = null
 let selected = null
 let hovered = null
@@ -1180,13 +1242,27 @@ function applyAircraft(data) {
 		if (data.source) $('p-source').textContent = data.source
 		const offset = data.now - Date.now()
 		clockOffset = clockOffset === null ? offset : clockOffset * 0.8 + offset * 0.2
-		for (const a of data.ac) {
-			let p = planes.get(a.hex)
+		for (let a of data.ac) {
+			const vehicle = isGroundVehicle(a)
+			const into = vehicle ? vehicles : planes
+			// Moved over if it was first taken for the other (its category can arrive late).
+			const other = vehicle ? planes : vehicles
+			if (other.has(a.hex)) {
+				other.delete(a.hex)
+				if (selected === a.hex) select(null)
+			}
+			let p = into.get(a.hex)
 			const [x, y] = project(a.lat, a.lon)
 			if (!p) {
 				p = { hex: a.hex, samples: [], trail: [], x, y, hdg: null, alt: 0, lift: 0, up: 0, gs: 0, flight: null, details: null }
-				planes.set(a.hex, p)
+				if (vehicle) {
+					const kind = vehicleKind(a.hex, a.cat)
+					// `phase` keeps the beacons of several vehicles from flashing together.
+					Object.assign(p, KINDS[kind], { kind, shown: 1, phase: parseInt(a.hex.slice(-3), 16) || 0 })
+				}
+				into.set(a.hex, p)
 			}
+			if (vehicle) a = { ...a, ground: true, alt: 0 }
 			Object.assign(p, { callsign: a.flight, reg: a.reg, type: a.type, desc: a.desc, cat: a.cat, squawk: a.squawk, ground: a.ground, vs: a.vs })
 			// Remembered so a take-off is not mistaken for an arrival in the seconds after lift-off, and the other way round.
 			if (a.ground) p.wasOnGround = true
@@ -1208,6 +1284,7 @@ function applyAircraft(data) {
 				if (selected === hex) select(null)
 			}
 		}
+		for (const [hex, v] of vehicles) if (now - v.samples.at(-1).t > 150000) vehicles.delete(hex)
 		updateRunwayInUse()
 		updateLists()
 	} catch {
@@ -1871,6 +1948,7 @@ function frame(time) {
 	if (clockOffset !== null) {
 		const T = Date.now() + clockOffset - DELAY
 		for (const p of planes.values()) place(p, T, dt)
+		for (const v of vehicles.values()) place(v, T, dt)
 	}
 	if (following && selected && planes.has(selected)) {
 		const [x, y] = aim(planes.get(selected))
@@ -1907,7 +1985,7 @@ function frame(time) {
 	const d = drift()
 	const transform = d.k === 1 && !d.tx && !d.ty ? '' : `translate(${d.tx}px, ${d.ty}px) scale(${d.k})`
 	if (transform !== shown) base.style.transform = over.style.transform = shown = transform
-	drawCars(dt)
+	drawCars(dt, time)
 	drawLive(time)
 }
 
@@ -1996,4 +2074,4 @@ start().catch((err) => {
 })
 
 // A handle for poking at the model from the console.
-window.lppt = { cam, planes, select: showPlane, toScreen, toWorld, get map() { return map } }
+window.lppt = { cam, planes, vehicles, select: showPlane, toScreen, toWorld, get map() { return map } }
