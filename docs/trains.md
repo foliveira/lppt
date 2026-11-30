@@ -8,4 +8,6 @@ The lines are the Urbanos de Lisboa (Sintra, Azambuja, Santa Apolónia to Alverc
 
 The routes follow the railways of the map. Where the map leaves a track out because it runs in a tunnel, the train goes through the gap out of sight. Trains going opposite ways keep to separate tracks wherever there are two.
 
+A train's label is a small tag in the colour of its kind, with a letter for the kind and the place it is going to: U for Urbano, F for Fertagus, A for Alfa Pendular, I for Intercidades, R for Regional and C for cargo. A freight train shows only its letter. The Trains section of the side panel has the key to the letters, how many trains of each kind are on the map, and how their places are worked out.
+
 The Metro's trains are placed differently, from live waiting times. See [The Metro](metro.md).

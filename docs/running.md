@@ -49,3 +49,4 @@ The address takes these options:
 | `?trains=off` | Hide the trains |
 | `?metro=off` | Hide the Metro's trains |
 | `?labels=on` | Start with the names showing |
+| `?lang=pt`, `?lang=en` | Show the page in Portuguese or in English, whatever the browser prefers |

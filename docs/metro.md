@@ -19,6 +19,6 @@ The server asks the Metro once every 15 seconds while someone is watching. If th
 
 ## How the trains are drawn
 
-The trains run along the Metro tracks of the map. They are drawn flat, as bars in the colour of their line, because they are under the ground. At the end of a line only the next train to leave is shown. The ones waiting behind it are in sidings, and the API says nothing about those.
+The trains run along the Metro tracks of the map. Close up they are drawn like the trains above the ground, as cars with windows and a shadow, in the colour of their line. They run under the ground, so no building hides them. From further away each car is a short bar in the line's colour. A train's label is in its line's colour and shows only where the train is going. At the end of a line only the next train to leave is shown. The ones waiting behind it are in sidings, and the API says nothing about those.
 
 The code is in `public/metro.js`. The station models are in `public/stations.js`.

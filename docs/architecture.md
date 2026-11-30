@@ -7,6 +7,7 @@ Everything the browser needs is in `public/`. It draws on canvases and loads not
 | File | What it does |
 |---|---|
 | `app.js` | The map, the planes, the side panel, the mouse and keyboard |
+| `i18n.js` | The page's words in English and Portuguese, and which of the two to use |
 | `iso.js` | The angled view |
 | `terrain.js` | The height of the ground and its shading |
 | `buildings.js` | Buildings with walls, roofs and shadows |

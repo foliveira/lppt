@@ -19,7 +19,7 @@ The idea comes from [TinySFO](https://tinysfo.com), but Live LPPT was built from
 - Made-up cars on the main roads, busier at Lisbon's rush hours.
 - CP and Fertagus trains, estimated from the timetables, and the Metro's trains, placed from the Metro's waiting times.
 
-The `L` key shows the names of places, buildings and stations. Do not use this for navigation.
+The `L` key shows the names of places, buildings and stations. The page is in English, or in European Portuguese when the browser lists Portuguese before English. Do not use this for navigation.
 
 ## Quick start
 

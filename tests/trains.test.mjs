@@ -2,7 +2,7 @@
 // drawn by hand, and the lines and their timetables against the map as it is shipped.
 import { describe, test, before } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildRail, findPath, lineOf, pointAt, inTunnel, runTime, runDistance, headway, departures, planTrains, trainsAt, carsOf, trainName, trainLength, LINES, KINDS } from '../public/trains.js'
+import { buildRail, findPath, lineOf, pointAt, inTunnel, runTime, runDistance, headway, departures, planTrains, trainsAt, carsOf, trainLabel, trainLength, LINES, KINDS } from '../public/trains.js'
 import { shippedMap, warnings } from './drawings.mjs'
 
 // November and December: Lisbon is on UTC. 1 December 2026 is a Tuesday.
@@ -189,13 +189,19 @@ describe('the shipped map', () => {
 		for (const t of now) assert.ok(later.get(t.id) > t.s, `${t.id} did not move in 16 ms`)
 	})
 
-	test('the labels say what the train is and where it goes', () => {
+	test('the labels give the letter of the kind of train and where it goes', () => {
 		const list = trainsAt(plan, at('2026-12-01T08:20:00Z'))
 		for (const t of list) {
-			const name = trainName(t)
-			if (t.line.kind === 'freight') assert.equal(name, 'Freight train')
-			else assert.match(name, new RegExp(`^${t.kind.name} → ${t.to}$`))
+			const label = trainLabel(t)
+			assert.equal(label.letter, t.kind.letter)
+			assert.equal(label.text, t.line.kind === 'freight' ? '' : t.to)
 			assert.ok(t.line.to.includes(t.to))
 		}
+	})
+
+	test('every kind of train has a letter of its own', () => {
+		const letters = Object.values(KINDS).map((k) => k.letter)
+		for (const l of letters) assert.match(l, /^[A-Z]$/)
+		assert.equal(new Set(letters).size, letters.length)
 	})
 })

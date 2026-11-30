@@ -3,7 +3,7 @@
 import { describe, test, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { LINES, DESTINATIONS, planMetro, metroState, readMetro, metroTrains, metroName, metroLength } from '../public/metro.js'
+import { LINES, DESTINATIONS, planMetro, metroState, readMetro, metroTrains, metroLabel, metroLength } from '../public/metro.js'
 import { cleanMetro } from '../src/upstream.mjs'
 import { shippedMap, warnings } from './drawings.mjs'
 
@@ -118,7 +118,7 @@ describe('metroTrains', () => {
 		assert.ok(middle > way.s[2] && middle < way.s[3], 'between Alvalade and Roma')
 		assert.equal(t.at, null)
 		assert.equal(t.moving, true)
-		assert.equal(metroName(t), 'Metro → Cais do Sodré')
+		assert.deepEqual(metroLabel(t), { letter: null, text: 'Cais do Sodré' })
 		assert.equal(t.line.name, 'Verde')
 	})
 
